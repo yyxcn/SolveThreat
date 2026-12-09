@@ -1,4 +1,4 @@
-# ThreatForge
+# SolveThreat
 
 AI-assisted security analysis for Solana / Anchor programs. Give it a GitHub repository; it
 parses the Rust source into an AST, applies Solana-specific validation rules, maps the result

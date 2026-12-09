@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**ThreatForge** — GitHub Repository URL을 입력받아 Solana/Anchor 프로그램을 정적 분석하고,
+**SolveThreat** — GitHub Repository URL을 입력받아 Solana/Anchor 프로그램을 정적 분석하고,
 보안 관계를 Knowledge Graph로 시각화한 뒤 Security Audit Report(PDF)를 생성하는 플랫폼.
 
 단순 취약점 스캐너가 아니다. 목표는 **프로그램의 Account 관계와 권한 구조를 보안 관점에서

@@ -26,13 +26,13 @@ COPY --from=analyzer /build/target/release/tf-analyzer /usr/local/bin/tf-analyze
 ENV TF_ANALYZER_BIN=/usr/local/bin/tf-analyzer \
     TF_SAMPLES_DIR=/app/samples \
     TF_WORK_DIR=/data \
-    TF_DB=/data/threatforge.db \
+    TF_DB=/data/solvethreat.db \
     PYTHONUNBUFFERED=1
 
 # The analyzer never executes the cloned code, but it still parses untrusted input — run as
 # an unprivileged user so a parser bug cannot reach the rest of the container.
-RUN useradd -r -u 10001 threatforge && mkdir -p /data && chown threatforge /data
-USER threatforge
+RUN useradd -r -u 10001 solvethreat && mkdir -p /data && chown solvethreat /data
+USER solvethreat
 VOLUME /data
 EXPOSE 8000
 

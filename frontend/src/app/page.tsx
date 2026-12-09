@@ -85,58 +85,58 @@ export default function Dashboard() {
   };
 
   const node = result?.graph.nodes.find((n) => n.id === selectedNode) ?? null;
+  // Before the first analysis the URL box is the whole product. Centring it beats hiding it
+  // in a toolbar above an empty canvas.
+  const landing = !result;
 
   return (
     <main className="h-screen flex flex-col bg-[#09090b] text-zinc-200">
-      <header className="shrink-0 border-b border-zinc-800 bg-zinc-950">
-        <div className="flex items-center gap-3 px-4 h-14">
-          <div className="flex items-center gap-2">
-            <ShieldCheck size={19} className="text-cyan-400" />
-            <span className="font-semibold tracking-tight">
-              Threat<span className="text-cyan-400">Forge</span>
-            </span>
-          </div>
+      <header className={`shrink-0 bg-zinc-950 ${landing ? "" : "border-b border-zinc-800"}`}>
+        {!landing && (
+          <div className="flex items-center gap-3 px-4 h-14">
+            <Wordmark size="sm" />
 
-          <div className="flex items-center gap-2 ml-4 flex-1 max-w-2xl">
-            <div className="flex items-center gap-2 flex-1 bg-zinc-900 border border-zinc-800 rounded-md px-2.5 h-9">
-              <GitBranch size={14} className="text-zinc-500 shrink-0" />
-              <input
-                value={repoUrl}
-                onChange={(e) => setRepoUrl(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && !busy && run()}
-                placeholder="https://github.com/owner/repo"
-                aria-label="Repository URL"
-                className="bg-transparent text-xs outline-none flex-1 placeholder-zinc-600 font-mono"
-              />
+            <div className="flex items-center gap-2 ml-4 flex-1 max-w-2xl">
+              <div className="flex items-center gap-2 flex-1 bg-zinc-900 border border-zinc-800 rounded-md px-2.5 h-9">
+                <GitBranch size={14} className="text-zinc-500 shrink-0" />
+                <input
+                  value={repoUrl}
+                  onChange={(e) => setRepoUrl(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && !busy && run()}
+                  placeholder="https://github.com/owner/repo"
+                  aria-label="Repository URL"
+                  className="bg-transparent text-xs outline-none flex-1 placeholder-zinc-600 font-mono"
+                />
+              </div>
+              <button
+                onClick={run}
+                disabled={busy || !repoUrl}
+                className="h-9 px-3.5 rounded-md bg-cyan-600 hover:bg-cyan-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+              >
+                {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
+                {busy ? "Analyzing" : "Analyze"}
+              </button>
             </div>
-            <button
-              onClick={run}
-              disabled={busy || !repoUrl}
-              className="h-9 px-3.5 rounded-md bg-cyan-600 hover:bg-cyan-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
-            >
-              {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
-              {busy ? "Analyzing" : "Analyze"}
-            </button>
+
+            {samples.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <FlaskConical size={13} className="text-zinc-600" />
+                {samples.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => setRepoUrl(s.id)}
+                    className="text-[11px] px-2 py-1 rounded border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700"
+                  >
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {result?.status === "done" && <Stats result={result} />}
+            {result?.status === "done" && <ExportButtons result={result} />}
           </div>
-
-          {samples.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              <FlaskConical size={13} className="text-zinc-600" />
-              {samples.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => setRepoUrl(s.id)}
-                  className="text-[11px] px-2 py-1 rounded border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700"
-                >
-                  {s.name}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {result?.status === "done" && <Stats result={result} />}
-          {result?.status === "done" && <ExportButtons result={result} />}
-        </div>
+        )}
 
         {result?.data_source === "mock" && (
           <div className="px-4 py-1 bg-amber-950/50 border-t border-amber-900/50 text-[11px] text-amber-300 flex items-center gap-1.5">
@@ -165,6 +165,15 @@ export default function Dashboard() {
         )}
       </header>
 
+      {landing ? (
+        <Hero
+          repoUrl={repoUrl}
+          setRepoUrl={setRepoUrl}
+          onRun={run}
+          busy={busy}
+          samples={samples}
+        />
+      ) : (
       <div className="flex-1 flex min-h-0">
         <div className="flex-1 relative min-w-0">
           {result?.graph.nodes.length ? (
@@ -219,13 +228,89 @@ export default function Dashboard() {
           </aside>
         )}
       </div>
+      )}
     </main>
+  );
+}
+
+function Wordmark({ size }: { size: "sm" | "lg" }) {
+  const lg = size === "lg";
+  return (
+    <div className={`flex items-center ${lg ? "gap-3" : "gap-2"}`}>
+      <ShieldCheck size={lg ? 34 : 19} className="text-cyan-400" />
+      <span className={`font-semibold tracking-tight ${lg ? "text-[2.75rem] leading-none" : ""}`}>
+        Solve<span className="text-cyan-400">Threat</span>
+      </span>
+    </div>
+  );
+}
+
+function Hero({
+  repoUrl, setRepoUrl, onRun, busy, samples,
+}: {
+  repoUrl: string;
+  setRepoUrl: (v: string) => void;
+  onRun: () => void;
+  busy: boolean;
+  samples: { id: string; name: string }[];
+}) {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center px-6 pb-24">
+      <Wordmark size="lg" />
+      <p className="text-sm text-zinc-500 mt-3">
+        Static analysis and threat modelling for Solana / Anchor programs
+      </p>
+
+      <div className="w-full max-w-2xl mt-9">
+        <div className="flex items-center gap-3 h-14 pl-5 pr-2 rounded-full bg-zinc-900 border border-zinc-800 shadow-xl shadow-black/50 transition-colors focus-within:border-cyan-600/70">
+          <GitBranch size={17} className="text-zinc-500 shrink-0" />
+          <input
+            value={repoUrl}
+            onChange={(e) => setRepoUrl(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && !busy && onRun()}
+            placeholder="https://github.com/owner/repo"
+            aria-label="Repository URL"
+            autoFocus
+            className="bg-transparent text-sm outline-none flex-1 placeholder-zinc-600 font-mono min-w-0"
+          />
+          <button
+            onClick={onRun}
+            disabled={busy || !repoUrl}
+            className="h-10 px-5 rounded-full bg-cyan-600 hover:bg-cyan-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-white text-sm font-medium flex items-center gap-2 shrink-0 transition-colors"
+          >
+            {busy ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
+            {busy ? "Analyzing" : "Analyze"}
+          </button>
+        </div>
+      </div>
+
+      {samples.length > 0 && (
+        <div className="flex items-center gap-2 mt-5">
+          <FlaskConical size={13} className="text-zinc-600" />
+          {samples.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setRepoUrl(s.id)}
+              className="text-xs px-3 py-1.5 rounded-full border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 transition-colors"
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <p className="text-xs text-zinc-600 mt-10 max-w-md text-center leading-relaxed">
+        Paste a public GitHub repository, or pick a bundled sample. SolveThreat parses the Anchor
+        AST, checks signer / owner / PDA / relationship / CPI validation, and maps the result onto
+        an interactive security graph.
+      </p>
+    </div>
   );
 }
 
 function ExportButtons({ result }: { result: AnalysisResult }) {
   const [state, setState] = useState<"idle" | "working" | string>("idle");
-  const name = `threatforge-${result.repo.name}.pdf`;
+  const name = `solvethreat-${result.repo.name}.pdf`;
 
   return (
     <div className="flex items-center gap-1.5 ml-3">
@@ -377,6 +462,7 @@ function ThreatPanel({
   );
 }
 
+// Only reachable once an analysis exists: the landing screen is `Hero`.
 function Empty({ busy, status }: { busy: boolean; status?: string }) {
   return (
     <div className="h-full flex items-center justify-center">
@@ -391,13 +477,8 @@ function Empty({ busy, status }: { busy: boolean; status?: string }) {
         ) : (
           <>
             <ShieldCheck size={30} className="text-zinc-700 mx-auto" />
-            <h2 className="text-sm text-zinc-300 mt-3 font-medium">
-              Analyze a Solana program
-            </h2>
-            <p className="text-xs text-zinc-600 mt-1.5 leading-relaxed">
-              Paste a public GitHub repository, or pick a bundled sample. ThreatForge parses the
-              Anchor AST, checks signer / owner / PDA / relationship / CPI validation, and maps the
-              result onto an interactive security graph.
+            <p className="text-xs text-zinc-600 mt-3">
+              No graph was produced for this repository.
             </p>
           </>
         )}

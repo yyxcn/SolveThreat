@@ -100,4 +100,4 @@ def render_pdf(r: AnalysisResult) -> bytes:
 def filename(r: AnalysisResult, ext: str) -> str:
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in r.repo.name) or "report"
     stamp = r.created_at.strftime("%Y%m%d")
-    return f"threatforge-{safe}-{stamp}.{ext}"
+    return f"solvethreat-{safe}-{stamp}.{ext}"

@@ -66,7 +66,7 @@ def fetch(repo_url: str, samples_dir: Path | None = None) -> Checkout:
             "in the form https://host/owner/repo"
         )
 
-    dest = Path(tempfile.mkdtemp(prefix="threatforge-")) / "repo"
+    dest = Path(tempfile.mkdtemp(prefix="solvethreat-")) / "repo"
     try:
         # No shell, no submodules, no hooks, shallow. Nothing from the repo is executed.
         proc = subprocess.run(

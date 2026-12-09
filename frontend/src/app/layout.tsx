@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ThreatForge — Solana Security Analysis",
+  title: "SolveThreat — Solana Security Analysis",
   description: "Static analysis and threat modeling for Solana / Anchor programs",
 };
 

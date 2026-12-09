@@ -15,7 +15,7 @@ services:
       # A reachable API with a key on it is spendable by anyone. Cap the paid calls per day.
       TF_AI_DAILY_LIMIT: "${TF_AI_DAILY_LIMIT:-50}"
     volumes:
-      - threatforge-data:/data
+      - solvethreat-data:/data
 
   web:
     build:
@@ -26,4 +26,4 @@ services:
     depends_on: [api]
 
 volumes:
-  threatforge-data:
+  solvethreat-data:

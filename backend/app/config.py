@@ -49,7 +49,7 @@ def _int(env: str, default: int) -> int:
 
 SAMPLES_DIR = _path("TF_SAMPLES_DIR", PROJECT_ROOT / "samples")
 WORK_DIR = _path("TF_WORK_DIR", PROJECT_ROOT / "work")
-DB_PATH = _path("TF_DB", WORK_DIR / "threatforge.db")
+DB_PATH = _path("TF_DB", WORK_DIR / "solvethreat.db")
 ANALYZER_BIN = _path("TF_ANALYZER_BIN", PROJECT_ROOT / "analyzer/target/release/tf-analyzer")
 
 # Comma-separated list. "*" allows any origin — acceptable for a public read-only demo.

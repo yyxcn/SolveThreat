@@ -1,4 +1,4 @@
-//! ThreatForge static analyzer: reads a Rust/Anchor repo, emits structured JSON on stdout.
+//! SolveThreat static analyzer: reads a Rust/Anchor repo, emits structured JSON on stdout.
 //! Reads source only. It never builds, runs, or imports the target code.
 mod extract;
 mod model;
@@ -81,7 +81,7 @@ fn main() -> Result<()> {
 }
 
 fn print_summary(a: &model::Analysis) {
-    println!("ThreatForge static analysis");
+    println!("SolveThreat static analysis");
     println!("  root        : {}", a.root);
     println!(
         "  programs    : {}   instructions: {}   accounts structs: {}   functions: {}",

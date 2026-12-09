@@ -1,4 +1,4 @@
-"""ThreatForge API.
+"""SolveThreat API.
 
 Pipeline: clone -> static analysis -> graph -> AI threat model -> AnalysisResult.
 The dashboard, the graph and the PDF all render from that one object, so they cannot drift.
@@ -21,7 +21,7 @@ from .ai.validate import validate
 from .report import builder
 from .schemas import AnalysisResult, AnalysisSummary, AnalyzeRequest, RepoInfo, Stats
 
-log = logging.getLogger("threatforge")
+log = logging.getLogger("solvethreat")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -29,7 +29,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(title="ThreatForge API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="SolveThreat API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,

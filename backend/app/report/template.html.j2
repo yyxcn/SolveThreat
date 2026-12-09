@@ -6,7 +6,7 @@
 <style>
   @page {
     size: A4; margin: 18mm 16mm 20mm 16mm;
-    @bottom-left { content: "ThreatForge · {{ r.repo.name }}"; font-size: 7.5pt; color: #94a3b8; }
+    @bottom-left { content: "SolveThreat · {{ r.repo.name }}"; font-size: 7.5pt; color: #94a3b8; }
     @bottom-right { content: "Page " counter(page) " / " counter(pages); font-size: 7.5pt; color: #94a3b8; }
   }
   {% if mock %}
@@ -85,7 +85,7 @@
 
 <section class="cover">
   <div>
-    <div class="brand">ThreatForge</div>
+    <div class="brand">SolveThreat</div>
     <h1>Security Audit Report</h1>
     <div class="sub">{{ r.repo.name }} · Solana / Anchor program assessment</div>
 
@@ -111,7 +111,7 @@
 
 <h2>1. Executive Summary</h2>
 <p>
-  ThreatForge analysed <strong>{{ r.repo.name }}</strong> by parsing the Rust/Anchor source into
+  SolveThreat analysed <strong>{{ r.repo.name }}</strong> by parsing the Rust/Anchor source into
   an abstract syntax tree and applying five Solana-specific validation rules. No code from the
   repository was executed at any point.
 </p>
