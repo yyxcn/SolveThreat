@@ -348,7 +348,7 @@ def s04_pipeline(prs):
         ("Rust AST", "syn 2 Visitor\n#[program] 추출", ACCENT2),
         ("보안 룰", "TF-001~005\n오탐 억제 조건", ACCENT2),
         ("Graph", "노드·엣지\norigin=static", OK),
-        ("AI 위협모델", "LangGraph 2노드\nClaude Opus 5.5", WARN),
+        ("AI 레이어", "LangGraph 3노드\n해석 + 탐지", WARN),
         ("PDF 보고서", "11개 섹션\nWeasyPrint", OK),
     ]
     n = len(steps)
@@ -516,51 +516,47 @@ def s07_graph(prs):
 
 def s08_ai(prs):
     s = slide(prs)
-    header(s, 8, "AI 위협 모델링 — 환각을 '프롬프트'가 아니라 '구조'로 막는다", "LangGraph 2노드 · Claude Opus 5.5 · JSON Schema 구조화 출력")
+    header(s, 8, "AI 레이어는 두 가지 일을 한다 — 해석, 그리고 탐지",
+           "LangGraph 3노드. assess와 discover는 입력이 겹치지 않아 병렬로 돈다.")
 
-    y = Inches(2.0)
+    y = Inches(1.95)
     nodes = [
-        ("assess", "정적 분석 결과를 읽고\n아키텍처 요약 + STRIDE 위협 분류", ACCENT),
-        ("exploit", "위협을 엮어 실제 공격 경로 구성\n+ 전체 위험도 산정", ACCENT2),
+        ("assess", "Opus 5.5", "정적 Finding을 읽고\n아키텍처 + STRIDE 위협", ACCENT),
+        ("discover", "Haiku 5.5", "프로그램 소스를 직접 읽고\n룰 5종 밖을 찾는다", OK),
     ]
-    nw = Inches(3.4)
-    for i, (t, d, col) in enumerate(nodes):
-        x = M + i * (nw + Inches(0.6))
-        rect(s, x, y, nw, Inches(1.5), CARD)
+    nw = Inches(3.3)
+    for i, (t, m, d, col) in enumerate(nodes):
+        x = M + i * (nw + Inches(0.35))
+        rect(s, x, y, nw, Inches(1.55), CARD)
         bar(s, x, y, nw, Inches(0.045), col)
-        text(s, x + Inches(0.28), y + Inches(0.3), nw - Inches(0.56), Inches(0.35), t,
+        text(s, x + Inches(0.26), y + Inches(0.28), nw - Inches(0.52), Inches(0.3), t,
              size=15, bold=True, font=MONO, color=col)
-        text(s, x + Inches(0.28), y + Inches(0.72), nw - Inches(0.56), Inches(0.7), d,
-             size=11, color=MUTED, line=1.35)
-        if i == 0:
-            arrow(s, x + nw + Inches(0.13), y + Inches(0.62), Inches(0.34), Inches(0.26))
+        text(s, x + Inches(0.26), y + Inches(0.62), nw - Inches(0.52), Inches(0.25), m,
+             size=10, color=MUTED, font=MONO)
+        text(s, x + Inches(0.26), y + Inches(0.92), nw - Inches(0.52), Inches(0.6), d,
+             size=11, color=TEXT, line=1.35)
+    text(s, M + Inches(1.9), y + Inches(1.66), Inches(4.2), Inches(0.3), "병렬 — 지연은 합이 아니라 최댓값",
+         size=10, color=DIM, align=PP_ALIGN.CENTER)
 
-    gx = M + 2 * nw + Inches(1.2)
-    rect(s, gx, y, CW - 2 * nw - Inches(1.2), Inches(1.5), CARD, DANGER)
-    text(s, gx + Inches(0.3), y + Inches(0.26), CW - 2 * nw - Inches(1.8), Inches(1.1),
-         [
-             ("validate.py — 최종 관문", {"size": 13, "bold": True, "color": DANGER}),
-             ("AI가 반환한 node_id / finding_id가 정적 분석 결과에 없으면 그 주장 전체를 버린다. 버린 내역은 보고서 부록 D에 그대로 싣는다.",
-              {"size": 11, "color": MUTED, "line": 1.35}),
-         ], space=5)
+    ex = M + 2 * nw + Inches(0.7)
+    rect(s, ex, y, CW - 2 * nw - Inches(0.7), Inches(1.55), CARD, ACCENT2)
+    text(s, ex + Inches(0.28), y + Inches(0.26), CW - 2 * nw - Inches(1.26), Inches(1.2),
+         [("exploit  (Opus 5.5)", {"size": 13, "bold": True, "font": MONO, "color": ACCENT2}),
+          ("둘을 모두 받아 공격 경로를 엮고 전체 위험도를 매긴다. 확정 위협이 입구를 대지 않는 "
+           "경로는 만들지 않는다.", {"size": 11, "color": MUTED, "line": 1.35})], space=5)
 
-    y2 = Inches(3.9)
-    text(s, M, y2, CW, Inches(0.3), "왜 4노드가 아니라 2노드인가 — 측정해서 바꾼 설계",
+    y2 = Inches(4.0)
+    text(s, M, y2, CW, Inches(0.3), "discover가 왜 필요했나 — 측정해서 발견한 구멍",
          size=13, bold=True, color=ACCENT)
-    cmp_rows = [
-        ("4노드 (초안)", "$0.72 / 82초", "스키마가 다르면 프롬프트 캐시를 서로 못 읽는다. 매번 캐시 write(1.25배)만 지불.", DANGER),
-        ("2노드 (현재)", "$0.36 / 61초", "같은 분석 컨텍스트를 한 호출에 몰아 넣고, 스키마 필드 순서로 추론 순서를 강제.", OK),
-    ]
-    yy = y2 + Inches(0.42)
-    for label, cost, why, col in cmp_rows:
-        rect(s, M, yy, CW, Inches(0.72), CARD)
-        text(s, M + Inches(0.3), yy + Inches(0.22), Inches(1.9), Inches(0.3), label, size=12, bold=True)
-        text(s, M + Inches(2.3), yy + Inches(0.22), Inches(1.8), Inches(0.3), cost,
-             size=13, bold=True, color=col, font=MONO)
-        text(s, M + Inches(4.3), yy + Inches(0.24), CW - Inches(4.7), Inches(0.3), why,
-             size=11, color=MUTED)
-        yy += Inches(0.82)
-    footnote(s, "비용은 47개 프로그램 모노레포(program-examples) 1회 분석 기준 실측. 단일 프로그램은 약 $0.03. AI 실패는 ai_error에 담기고 정적 Finding은 그대로 나간다.")
+    rect(s, M, y2 + Inches(0.4), CW, Inches(1.5), CARD2)
+    text(s, M + Inches(0.4), y2 + Inches(0.6), CW - Inches(0.8), Inches(1.2),
+         [("이전에는 AI에게 가는 소스가 Finding의 code_evidence 400자뿐이었다. "
+           "룰이 안 터지면 전달되는 코드가 0줄이다.", {"size": 12.5, "color": TEXT}),
+          ("squads-protocol/v4가 위협 0건으로 나온 건 AI가 읽고 안전하다고 판단한 게 아니라, "
+           "읽을 게 없었던 것이다.", {"size": 12.5, "color": DANGER, "bold": True}),
+          ("이제 소스를 직접 넘긴다. 토큰 예산은 Haiku의 100K 저가 구간 아래로 코드가 강제한다.",
+           {"size": 12.5, "color": MUTED})], space=6)
+    footnote(s, "비용 실측: squads v4(82K 토큰 소스)에서 discover 1회 $0.0145. 전체 분석은 $0.26 — discover 추가분은 약 $0.03.")
     return s
 
 
@@ -578,9 +574,11 @@ def s09_proof(prs):
          "squads-protocol/v4", size=19, bold=True, font=MONO)
     text(s, M + Inches(0.35), y + Inches(1.15), half - Inches(0.7), Inches(1.7),
          [
-             ("757 파일 · 36 instruction · 120 account · 15.4초", {"size": 12, "color": MUTED, "font": MONO}),
-             ("Finding 0건 · 위험도 info", {"size": 22, "bold": True, "color": OK}),
-             ("AI는 execute_message의 invoke_signed를 보고 \"proposal 승인과 PDA로 게이트되어 있다. 수동 검토 대상이지만 근거상 악용 가능하지 않다\"고 판정했다.",
+             ("757 파일 · 36 instruction · 120 account", {"size": 12, "color": MUTED, "font": MONO}),
+             ("정적 Finding 0건 · 위험도 info", {"size": 20, "bold": True, "color": OK}),
+             ("AI 관찰 1건 (low) — 기각 0건", {"size": 14, "bold": True, "color": TEXT}),
+             ("소스 24만 자를 읽고 낸 유일한 지적이 `/// CHECK: can be any account.` 주석이었다. "
+              "Anchor 검증을 수동으로 끈 자리이고, 실제 감사에서 짚는 지점이다.",
               {"size": 11, "color": MUTED, "line": 1.4}),
          ], space=8)
 
@@ -593,12 +591,14 @@ def s09_proof(prs):
     text(s, rx + Inches(0.35), y + Inches(1.15), half - Inches(0.7), Inches(1.7),
          [
              ("1 프로그램 · 5 instruction · 19 account", {"size": 12, "color": MUTED, "font": MONO}),
-             ("Finding 9건 · 위험도 critical", {"size": 22, "bold": True, "color": DANGER}),
-             ("공격 경로 2개, STRIDE 위협 5개. 같은 기능의 vault-safe 버전에서는 탐지가 나오지 않는 것까지 확인한다.",
+             ("정적 Finding 9건 · 위험도 critical", {"size": 20, "bold": True, "color": DANGER}),
+             ("AI 관찰 3건 — 룰 5종 밖", {"size": 14, "bold": True, "color": TEXT}),
+             ("unchecked 뺄셈 `total_deposited -= amount`, fee_bps 상한 없음, "
+              "emergency_drain의 서명자-권한 미연결. 전부 룰이 못 보는 클래스다.",
               {"size": 11, "color": MUTED, "line": 1.4}),
          ], space=8)
 
-    footnote(s, "두 결과 모두 Docker 컨테이너 안에서 재현했다. program-examples(1,414파일 / 47 프로그램)는 Finding 11건 · 71초.")
+    footnote(s, "두 결과 모두 Docker 안에서 재현했다. AI 관찰은 인용문이 실제 소스에 있는지 대조한 뒤에만 실린다. 실패하면 버리고, 버린 내역을 부록에 적는다.")
     return s
 
 
@@ -677,10 +677,10 @@ def s12_next(prs):
     text(s, M + Inches(0.35), y + Inches(0.3), half - Inches(0.7), Inches(0.35),
          "현재 한계", size=15, bold=True, color=WARN)
     lim = [
-        "룰 5종만 구현 — 산술 오버플로, 계정 close/재초기화, rent 처리는 범위 밖",
-        "정적 분석이라 런타임·경제 설계·오라클 문제는 보지 못한다",
-        "남은 214건의 Finding은 룰당 3건 표본 검토까지만 수행",
-        "Finding 0건은 '안전'이 아니라 '이 5개 룰로는 못 찾았다'는 뜻",
+        "정적 룰은 아직 5종 — 나머지는 AI 관찰로 덮지만, 관찰은 확정이 아니다",
+        "AI 관찰의 정밀도를 정답지로 측정하지 못했다. 샘플 3개를 손으로 읽었을 뿐",
+        "정적 분석이라 런타임·경제 설계는 보지 못한다",
+        "소스 토큰 예산(약 95K)을 넘는 대형 모노레포는 뒷부분 파일이 잘린다",
     ]
     yy = y + Inches(0.85)
     for t in lim:
@@ -694,9 +694,9 @@ def s12_next(prs):
     text(s, rx + Inches(0.35), y + Inches(0.3), half - Inches(0.7), Inches(0.35),
          "다음 단계", size=15, bold=True, color=ACCENT)
     nxt = [
-        "룰 확장: 산술 오버플로 · close/재초기화 · rent · 권한 승급",
+        "Auditware/radar의 Anchor 템플릿 36종 통합 → 정적 룰 5 → 41",
         "감사 보고서가 공개된 레포로 정답지를 만들어 정밀도·재현율 측정",
-        "NetworkX 기반 그래프 경로 탐색으로 공격 경로를 정적으로도 도출",
+        "AI 관찰 중 반복 확인된 패턴을 정적 룰로 승격",
         "CI 연동 — PR마다 분석하고 Finding 증가 시 차단",
     ]
     yy = y + Inches(0.85)

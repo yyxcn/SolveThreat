@@ -431,6 +431,44 @@ function ThreatPanel({
       </section>
 
       <section>
+        <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold mb-1">
+          Unconfirmed observations · {tm.observations.length}
+        </h3>
+        {/* Dashed border, like the graph's ai edges: this did not come from a rule. */}
+        <p className="text-[10px] text-zinc-600 mb-1.5 leading-relaxed">
+          Read from source by the model, outside the five rules. Not counted as findings.
+        </p>
+        <ul className="space-y-1.5">
+          {tm.observations.map((o) => (
+            <li key={o.id} className="border border-dashed border-zinc-700 rounded p-2.5 bg-zinc-900/20">
+              <div className="flex gap-2 items-start">
+                <span
+                  className="text-[9px] font-bold uppercase px-1 py-0.5 rounded h-fit shrink-0"
+                  style={{ color: SEVERITY_COLOR[o.severity], background: `${SEVERITY_COLOR[o.severity]}1a` }}
+                >
+                  {o.severity}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11.5px] text-zinc-200">{o.title}</div>
+                  <div className="text-[10px] text-zinc-500 mt-0.5">
+                    {o.category}
+                    {o.instruction && ` · ${o.instruction}`}
+                  </div>
+                  <pre className="mt-1.5 text-[10px] font-mono text-zinc-400 bg-zinc-950 border border-zinc-800 rounded px-2 py-1 overflow-x-auto">
+                    {o.quote.trim()}
+                  </pre>
+                  <p className="text-[10.5px] text-zinc-400 mt-1.5 leading-relaxed">{o.description}</p>
+                </div>
+              </div>
+            </li>
+          ))}
+          {tm.observations.length === 0 && (
+            <li className="text-[11px] text-zinc-600">Nothing outside the rules.</li>
+          )}
+        </ul>
+      </section>
+
+      <section>
         <h3 className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold mb-1.5">
           STRIDE · {tm.threats.length}
         </h3>

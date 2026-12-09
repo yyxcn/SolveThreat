@@ -11,8 +11,15 @@ class AIProvider(Protocol):
     name: str
     is_mock: bool
 
-    def threat_model(self, sa: StaticAnalysis, graph: SecurityGraph) -> ThreatModel:
-        """Interpret existing analysis. Must not invent code that is not in `sa`."""
+    def threat_model(
+        self, sa: StaticAnalysis, graph: SecurityGraph, source: str = ""
+    ) -> ThreatModel:
+        """Interpret existing analysis.
+
+        `source` is the program source, passed only while the checkout exists. A provider may
+        ignore it; one that reads it must anchor every claim in a verbatim quote, because
+        `validate.py` drops the rest.
+        """
         ...
 
 

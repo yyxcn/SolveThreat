@@ -32,7 +32,9 @@ class MockProvider:
     name = "mock"
     is_mock = True
 
-    def threat_model(self, sa: StaticAnalysis, graph: SecurityGraph) -> ThreatModel:
+    def threat_model(
+        self, sa: StaticAnalysis, graph: SecurityGraph, source: str = ""
+    ) -> ThreatModel:  # `source` unused: the mock derives everything from the findings
         threats = [self._threat(i, f) for i, f in enumerate(sa.findings, 1)]
         paths = self._paths(sa.findings)
         return ThreatModel(

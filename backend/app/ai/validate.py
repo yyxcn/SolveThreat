@@ -10,7 +10,38 @@ from __future__ import annotations
 from ..schemas import SecurityGraph, StaticAnalysis, ThreatModel
 
 
-def validate(tm: ThreatModel, sa: StaticAnalysis, graph: SecurityGraph) -> ThreatModel:
+def _norm(s: str) -> str:
+    """Collapse whitespace so a quote survives re-indentation but not rewording."""
+    return " ".join(s.split())
+
+
+def _check_observations(tm: ThreatModel, source: str, dropped: list[str]) -> None:
+    """Drop observations whose quote is not literally in the source we analysed.
+
+    Stronger than the id check used for threats: an id can be satisfied by copying a string
+    out of the catalogue we handed the model, but a quote has to match code it actually read.
+    An observation arriving with no source to check against is dropped too — the discover node
+    only runs when there is source, so that combination means the text came from somewhere
+    else.
+    """
+    hay = _norm(source)
+    kept = []
+    for o in tm.observations:
+        q = _norm(o.quote)
+        if not q:
+            dropped.append(f"observation {o.id}: empty quote, dropped")
+        elif not hay:
+            dropped.append(f"observation {o.id}: no source to verify against, dropped")
+        elif q not in hay:
+            dropped.append(f"observation {o.id}: quote not found in analysed source, dropped")
+        else:
+            kept.append(o)
+    tm.observations = kept
+
+
+def validate(
+    tm: ThreatModel, sa: StaticAnalysis, graph: SecurityGraph, source: str = ""
+) -> ThreatModel:
     known_nodes = {n.id for n in graph.nodes}
     known_findings = {f.id for f in sa.findings}
     dropped: list[str] = []
@@ -43,6 +74,7 @@ def validate(tm: ThreatModel, sa: StaticAnalysis, graph: SecurityGraph) -> Threa
 
     tm.threats = threats
     tm.attack_paths = paths
+    _check_observations(tm, source, dropped)
     # The provider may already have recorded its own failures here; both belong in the list.
     tm.dropped = list(tm.dropped) + dropped
     return tm

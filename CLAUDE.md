@@ -10,12 +10,17 @@
 
 파이프라인: `GitHub URL → Clone → Rust/Anchor AST 추출 → 보안 룰 → Graph → AI 위협모델 → PDF`
 
+AI 레이어는 두 가지를 한다. **해석**(Opus: 정적 Finding을 STRIDE·공격경로로 묶음)과
+**탐지**(Haiku: 룰 5종이 못 보는 클래스를 소스에서 직접 읽음). 후자의 출력은 Finding이
+아니라 Observation이고, 절대 합산하지 않는다 — Critical Rule 4b.
+
 ## Critical Rules
 
 1. **분석 대상 코드는 절대 실행하지 않는다.** 빌드·테스트·`cargo run` 금지. 소스를 *읽기만* 한다.
 2. **근거 없는 Finding을 만들지 않는다.** 모든 Finding은 `file` + `line` + `code_evidence`가 있어야 한다. 비어 있으면 Finding이 아니다.
 3. **패턴이 없다는 이유만으로 취약점 판정 금지.** Anchor 타입(`Signer`), `#[account(...)]` 제약(`has_one`, `seeds`, `constraint`), 그리고 본문의 수동 검증(`require!`, `require_keys_eq!`)을 **모두** 확인한 뒤 판정한다.
 4. **정적 분석 결과와 AI 추론을 섞지 않는다.** 모든 노드·엣지·Finding은 `origin: static | ai`를 가진다. UI는 `static`을 실선, `ai`를 점선으로 렌더한다.
+4b. **AI가 소스를 직접 읽고 낸 것은 `Finding`이 아니라 `Observation`이다.** Finding은 감사받은 레포에서 억제 조건을 검증한 룰의 출력이고, Observation은 모델의 읽기다. **Finding 개수에 절대 합산하지 않는다.** 모든 Observation은 `quote`를 갖고, `validate.py`가 분석한 소스에 그 문자열이 실제로 있는지 대조해 없으면 버린다. severity 상한은 `medium`.
 5. **AI는 새 노드 ID를 발명할 수 없다.** AI가 반환한 `node_ids`가 정적 분석 결과에 없으면 파이프라인이 버린다. 검증은 `backend/app/ai/validate.py`에서 한다.
 6. **API Key와 설정을 코드에 넣지 않는다.** 전부 `app/config.py`를 통한 환경변수. `.env`는 `.gitignore`에 있다. 새 설정이 필요하면 `config.py`와 `.env.example` 양쪽에 추가한다.
 6b. **AI 실패가 정적 분석 결과를 죽이지 않는다.** 위협 모델링이 실패하면 `ai_error`에 담고 Finding은 그대로 내보낸다. 또 **키가 붙은 API는 누구나 돈을 쓸 수 있으므로** 유료 호출은 `TF_AI_DAILY_LIMIT`로 하루 단위 상한을 둔다(`store.claim_ai_slot`, 원자적).
@@ -51,11 +56,12 @@ Solana-Busan/
 │       │   ├── base.py             # Provider 인터페이스 (교체 가능)
 │       │   ├── mock.py             # Mock AI Provider (API Key 없이 전 파이프라인 테스트)
 │       │   ├── claude.py           # Claude 클라이언트(구조화 출력·refusal fallback) + Provider
-│       │   ├── workflow.py         # LangGraph 2노드: assess → exploit
-│       │   └── validate.py         # AI 출력 검증 — 없는 ID 전부 거부
+│       │   ├── workflow.py         # LangGraph 3노드: (assess ∥ discover) → exploit
+│       │   ├── source.py           # discover에 넘길 프로그램 소스 수집 (토큰 예산 강제)
+│       │   └── validate.py         # AI 출력 검증 — 없는 ID 거부, 인용문은 소스 대조
 │       └── report/
 │           ├── builder.py          # Jinja2 렌더 · PDF 생성 (없으면 HTML로 degrade)
-│           └── template.html.j2    # 11개 섹션 감사 보고서
+│           └── template.html.j2    # 12개 섹션 감사 보고서 (8장은 AI 관찰, Finding과 분리)
 │
 ├── frontend/                       # Next.js + TypeScript + Tailwind
 │   └── src/
@@ -88,12 +94,15 @@ Solana-Busan/
 | 정적 분석 | Rust 1.94 · `syn` 2 (full/visit/extra-traits) · `proc-macro2` span-locations | 라인 번호에 span-locations 필수 |
 | | `walkdir` · `toml` · `clap` · `serde_json` | |
 | 백엔드 | Python 3.15 · FastAPI · Pydantic v2 | |
-| AI | Provider 인터페이스 · Mock(키 없이) · **LangGraph + Claude API**(`claude-opus-5-5`) | 공식 `anthropic` SDK 직접 호출. LangGraph는 오케스트레이션 전담 |
+| AI | Provider 인터페이스 · Mock(키 없이) · **LangGraph + Claude API** | 공식 `anthropic` SDK 직접 호출. LangGraph는 오케스트레이션 전담 |
+| | 해석: `claude-opus-5-5` (assess, exploit) | 정적 Finding을 STRIDE·공격경로로 묶는다 |
+| | 탐지: `claude-haiku-5-5` (discover) | 소스를 직접 읽는다. 입력이 30배 싸고 품질은 대조쌍에서 동등 |
 | 프런트 | Next.js(App Router) · TypeScript · Tailwind · `@xyflow/react` · lucide-react | |
 | 보고서 | Jinja2 → WeasyPrint | |
 | 그래프 분석 | NetworkX | 공격 경로 탐색이 필요한 Phase 5에 도입. 그 전엔 미사용 |
 
-도입하지 않은 것: Semgrep(미설치, syn이 Rust엔 더 정확), Docker(로컬 MVP엔 과함).
+도입하지 않은 것: Semgrep(Rust 매크로를 구조적으로 못 읽는다. `syn` AST가 더 정확).
+Docker는 `docker compose up --build` 한 줄로 전 경로(clone·분석·AI·PDF) 검증 완료.
 
 ## Build & Test Commands
 

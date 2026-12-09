@@ -67,6 +67,7 @@ def render_html(r: AnalysisResult) -> str:
             key=lambda n: (str(n.meta.get("struct") or ""), n.label),
         ),
         threats=tm.threats if tm else [],
+        observations=tm.observations if tm else [],
         paths=tm.attack_paths if tm else [],
         risk=tm.risk if tm else None,
         architecture=tm.architecture_summary if tm else "",

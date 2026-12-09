@@ -51,6 +51,9 @@
   .finding.critical { border-left-color: #be123c; } .finding.high { border-left-color: #ea580c; }
   .finding.medium { border-left-color: #ca8a04; }  .finding.low { border-left-color: #0284c7; }
   .finding h3 { margin: 0 0 3pt; font-size: 10pt; }
+  /* Dashed, like the graph's `ai` edges: this block did not come from a rule. */
+  .obs { border: 1px dashed #cbd5e1; border-left: 3px dashed #94a3b8; border-radius: 3pt; padding: 9pt 11pt; margin: 9pt 0; page-break-inside: avoid; background: #fafbfc; }
+  .obs h3 { margin: 0 0 3pt; font-size: 10pt; }
   .loc { font-family: "SF Mono", Menlo, monospace; font-size: 7.8pt; color: #64748b; margin-bottom: 6pt; word-break: break-all; }
   .evidence { background: #0f172a; color: #e2e8f0; padding: 7pt 9pt; border-radius: 3pt; font-size: 7.6pt; line-height: 1.45; white-space: pre-wrap; word-break: break-word; margin: 6pt 0; }
   .lbl { font-size: 7pt; text-transform: uppercase; letter-spacing: .07em; color: #64748b; font-weight: 700; margin-top: 6pt; }
@@ -242,7 +245,40 @@
 
 {% if not findings %}<p>No findings.</p>{% endif %}
 
-<h2>8. Risk Assessment</h2>
+<h2>8. Unconfirmed Observations</h2>
+<p class="muted">
+  Produced by a language model reading the program source directly, covering classes the five
+  rules do not implement — arithmetic, account lifecycle, discriminator confusion, business
+  logic. <strong>These are not findings.</strong> A finding comes from a rule whose suppression
+  conditions were tested against audited repositories; an observation is a model's reading, and
+  it is listed apart so the finding count in section 1 keeps meaning what it says.
+</p>
+<p class="muted">
+  Each observation carries a quote that was checked against the analysed source before it was
+  printed here. Anything the model could not anchor in real code was discarded and is listed in
+  the appendix. Severity is capped at <em>medium</em>: nothing here has been confirmed against
+  the program's intended design.
+</p>
+{% if observations %}
+{% for o in observations %}
+<div class="obs">
+  <h3><span class="sev sev-{{ o.severity }}">{{ o.severity }}</span> {{ o.title }}</h3>
+  <div class="loc">{{ o.file }}{% if o.instruction %} · instruction <code>{{ o.instruction }}</code>{% endif %} · {{ o.category }}</div>
+  <div class="evidence">{{ o.quote }}</div>
+  <p>{{ o.description }}</p>
+  {% if o.recommendation %}<div class="lbl">Suggested check</div><p>{{ o.recommendation }}</p>{% endif %}
+  <p style="margin-top:6pt">
+    <span class="tag">{{ o.id }}</span>
+    <span class="tag">origin: {{ o.origin }}</span>
+    <span class="tag">confidence: {{ o.confidence }}</span>
+  </p>
+</div>
+{% endfor %}
+{% else %}
+<p class="muted">The model reported nothing outside the five rules.</p>
+{% endif %}
+
+<h2>9. Risk Assessment</h2>
 {% if risk %}
 <p><strong>Overall:</strong> <span class="sev sev-{{ risk.overall }}">{{ risk.overall }}</span></p>
 <p>{{ risk.rationale }}</p>
@@ -255,7 +291,7 @@
   <tr><td><span class="sev sev-low">low</span></td><td>{{ s.findings_by_severity.get("low", 0) }}</td><td>Hygiene issue with limited direct impact.</td></tr>
 </table>
 
-<h2>9. Remediation Plan</h2>
+<h2>10. Remediation Plan</h2>
 {% if findings %}
 <table>
   <tr><th style="width:12mm">#</th><th style="width:20mm">Finding</th><th style="width:24mm">Severity</th><th>Action</th></tr>
@@ -271,14 +307,14 @@
 <p class="muted">Address critical and high findings before any mainnet deployment. After remediation, re-run the analysis against the fixed commit and confirm the finding count returns to zero.</p>
 {% else %}<p>No remediation is required for the rules applied.</p>{% endif %}
 
-<h2>10. Conclusion</h2>
+<h2>11. Conclusion</h2>
 <p>
   {% if findings %}
   {{ r.repo.name }} currently carries {{ findings|length }} finding(s) across {{ s.instructions }}
   instruction(s){% if top %}, the most severe being {{ top[0].rule_id }} ({{ top[0].title|lower }}){% endif %}.
   The confirmed findings are structural: they describe validation that is absent from the account
   context, not behaviour that depends on runtime state, so each can be resolved by adding the
-  constraint named in section 9.
+  constraint named in section 10.
   {% else %}
   No findings were produced for the rules applied. This is not a statement that the program is
   secure — it means the five implemented checks found nothing. See the scope exclusions in
@@ -289,7 +325,7 @@
 <p class="banner"><strong>REMINDER</strong>This report was generated with the mock AI provider. Sections 5, 6 and 8 are demonstration output, not an AI assessment.</p>
 {% endif %}
 
-<h2>11. Appendix</h2>
+<h2>12. Appendix</h2>
 <h3>A. Detection methods</h3>
 <table>
   <tr><th style="width:24mm">Rule</th><th>Detection</th><th class="mono" style="width:16mm">CWE</th></tr>

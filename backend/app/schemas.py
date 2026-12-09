@@ -217,6 +217,32 @@ class AttackPath(BaseModel):
     finding_ids: list[str] = []
 
 
+class Observation(BaseModel):
+    """Something the AI read in the source that the five rules do not cover.
+
+    Deliberately NOT a `Finding`. A Finding is produced by a rule with a suppression condition
+    that was tested against audited repositories; an Observation is a model reading code. They
+    are counted, rendered and reported separately so the static finding count keeps meaning
+    what it says (CLAUDE.md Critical Rule 4).
+
+    `quote` is the anchor: `validate.py` drops any observation whose quote is not literally
+    present in the analysed source, which is a stronger check than an id lookup because the
+    model cannot satisfy it by guessing an identifier.
+    """
+
+    id: str
+    title: str
+    category: str  # free text: "arithmetic", "reinitialization", "business-logic", …
+    severity: Severity
+    confidence: Confidence = "needs_review"
+    origin: Origin = "ai"
+    file: str = ""
+    instruction: str | None = None
+    quote: str
+    description: str
+    recommendation: str = ""
+
+
 class RiskSummary(BaseModel):
     overall: Severity
     rationale: str
@@ -229,6 +255,7 @@ class ThreatModel(BaseModel):
     architecture_summary: str = ""
     threats: list[Threat] = []
     attack_paths: list[AttackPath] = []
+    observations: list[Observation] = []
     risk: RiskSummary | None = None
     dropped: list[str] = []  # references the validator rejected; kept for transparency
 

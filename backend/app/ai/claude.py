@@ -20,6 +20,11 @@ log = logging.getLogger(__name__)
 
 MODEL = os.environ.get("TF_CLAUDE_MODEL", "claude-opus-5-5")
 EFFORT = os.environ.get("TF_CLAUDE_EFFORT", "high")
+# The discover node reads whole files and reports what it can quote — high volume, bounded
+# judgement. Measured on this corpus it matches Opus on the control pair at 1/30th the cost
+# (82K-token repo: $0.0145 against ~$0.40), so it gets its own, cheaper model.
+DISCOVER_MODEL = os.environ.get("TF_CLAUDE_DISCOVER_MODEL", "claude-haiku-5-5")
+DISCOVER_EFFORT = os.environ.get("TF_CLAUDE_DISCOVER_EFFORT", "medium")
 # A declined request stops instead of returning nothing: security analysis of deliberately
 # vulnerable code is exactly the shape a `cyber` classifier may refuse.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -45,16 +50,26 @@ class ClaudeClient:
         self.cache_write = 0
         self.cache_read = 0
 
-    def ask(self, system: str, user: str, schema: dict, max_tokens: int = 8000) -> dict:
+    def ask(
+        self,
+        system: str,
+        user: str,
+        schema: dict,
+        max_tokens: int = 8000,
+        model: str | None = None,
+        effort: str | None = None,
+    ) -> dict:
         try:
-            r = self._client.beta.messages.create(
-                model=self.model,
+            # Streamed unconditionally: the discover node sends ~95K tokens of source and asks
+            # for up to 24K back, which the SDK refuses to run non-streaming.
+            with self._client.beta.messages.stream(
+                model=model or self.model,
                 max_tokens=max_tokens,
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
                 thinking={"type": "adaptive"},
                 output_config={
-                    "effort": self.effort,
+                    "effort": effort or self.effort,
                     "format": {"type": "json_schema", "schema": schema},
                 },
                 # No cache_control: measured, the output schema sits in the cache prefix, so two
@@ -63,7 +78,8 @@ class ClaudeClient:
                 # two calls rather than four.
                 system=system,
                 messages=[{"role": "user", "content": user}],
-            )
+            ) as stream:
+                r = stream.get_final_message()
         except self._anthropic.APIStatusError as e:
             raise ClaudeError(f"Claude API error {e.status_code}: {e.message}") from e
         except self._anthropic.APIConnectionError as e:
@@ -92,11 +108,13 @@ class ClaudeProvider:
     name = "claude"
     is_mock = False
 
-    def threat_model(self, sa: StaticAnalysis, graph: SecurityGraph) -> ThreatModel:
+    def threat_model(
+        self, sa: StaticAnalysis, graph: SecurityGraph, source: str = ""
+    ) -> ThreatModel:
         from .workflow import build_threat_model
 
         client = ClaudeClient()
-        tm = build_threat_model(client, sa, graph)
+        tm = build_threat_model(client, sa, graph, source)
         log.info(
             "claude threat model: %d calls, tokens in=%d out=%d cache_write=%d cache_read=%d",
             client.calls,

@@ -80,12 +80,29 @@ export interface AttackPath {
   finding_ids: string[];
 }
 
+/** A model reading source, not a rule firing. Never counted with `findings` — see
+ *  CLAUDE.md Critical Rule 4. `quote` is verified against the analysed source server-side. */
+export interface Observation {
+  id: string;
+  title: string;
+  category: string;
+  severity: Severity;
+  confidence: Confidence;
+  origin: Origin;
+  file: string;
+  instruction: string | null;
+  quote: string;
+  description: string;
+  recommendation: string;
+}
+
 export interface ThreatModel {
   provider: string;
   is_mock: boolean;
   architecture_summary: string;
   threats: Threat[];
   attack_paths: AttackPath[];
+  observations: Observation[];
   risk: { overall: Severity; rationale: string; top_risks: string[] } | null;
   dropped: string[];
 }

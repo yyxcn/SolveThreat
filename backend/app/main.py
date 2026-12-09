@@ -16,6 +16,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import analyzer, config, graph, repo, store
+from .ai import source as ai_source
 from .ai.base import get_provider
 from .ai.validate import validate
 from .report import builder
@@ -190,7 +191,11 @@ def _run(analysis_id: str, req: AnalyzeRequest) -> None:
                 limit = config.AI_DAILY_LIMIT
                 # The mock provider costs nothing, so only a paid run draws on the budget.
                 if provider.is_mock or limit < 0 or store.claim_ai_slot(limit):
-                    tm = validate(provider.threat_model(sa, result.graph), sa, result.graph)
+                    # Read while the checkout still exists — `finally` removes it below.
+                    src = "" if provider.is_mock else ai_source.collect(sa, checkout.path)
+                    tm = validate(
+                        provider.threat_model(sa, result.graph, src), sa, result.graph, src
+                    )
                     result.threat_model = tm
                     result.data_source = "mock" if tm.is_mock else "static_ai"
                 else:
