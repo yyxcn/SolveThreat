@@ -21,3 +21,6 @@ work/
 # macOS / Office 임시파일
 .DS_Store
 ~$*
+
+# 배포 서버 설정 (키 포함)
+deploy/.env

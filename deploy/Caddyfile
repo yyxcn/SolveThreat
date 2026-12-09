@@ -1,0 +1,35 @@
+# 단일 오리진 배포. 프런트와 API가 같은 도메인을 쓰므로 CORS 설정이 필요 없고,
+# NEXT_PUBLIC_API를 빈 문자열로 빌드해 프런트가 상대 경로(/api/...)를 쓴다.
+#
+# SITE_ADDRESS 예시
+#   :8080                      로컬 테스트 (HTTP)
+#   140-238-1-2.sslip.io       도메인이 없을 때. sslip.io가 IP로 해석해 주므로
+#                              Caddy가 Let's Encrypt 인증서를 정상 발급받는다
+#   solvethreat.example.com    직접 가진 도메인
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# 백엔드가 소유한 경로만 넘긴다. 나머지는 전부 Next가 받는다.
+	@api path /api/* /health /openapi.json /docs /redoc
+	handle @api {
+		reverse_proxy api:8000 {
+			# 분석 한 건이 60초를 넘는다. 기본 타임아웃이면 폴링이 끊긴다.
+			transport http {
+				read_timeout 300s
+				write_timeout 300s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}

@@ -27,14 +27,20 @@ cp .env.example .env        # set TF_AI_PROVIDER=claude and ANTHROPIC_API_KEY fo
 docker compose up --build   # web :3000, api :8000
 ```
 
-On a host other than localhost, set these in `.env` before building — compose reads them, so
-no file in the repository needs editing:
+To put it on a public server, use `deploy/` instead — it puts Caddy in front so the frontend
+and the API share one domain, which removes the CORS configuration and the build-time API URL:
 
 ```bash
-NEXT_PUBLIC_API=https://api.example.com   # baked into the frontend at BUILD time
-TF_CORS_ORIGINS=https://app.example.com
-TF_AI_DAILY_LIMIT=50
+ssh ubuntu@<your-server>
+curl -fsSL https://raw.githubusercontent.com/yyxcn/SolveThreat/main/deploy/provision.sh | bash
 ```
+
+[`docs/deploy.md`](docs/deploy.md) walks through it from an empty Oracle Cloud account,
+including the two firewalls Oracle puts in your way and how to get HTTPS without owning a
+domain. **Read the first section before exposing a key**: an analysis costs about $0.39 and a
+reachable endpoint with a key on it is spendable by anyone who finds it, so `TF_AI_DAILY_LIMIT`
+is the only thing standing between a demo link and a bill. `TF_AI_PROVIDER=mock` runs the whole
+pipeline with no key at all.
 
 ## What it finds
 

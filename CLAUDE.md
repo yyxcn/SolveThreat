@@ -76,7 +76,12 @@ Solana-Busan/
 │
 ├── Dockerfile                      # analyzer(Rust) + backend 단일 이미지
 ├── frontend/Dockerfile             # Next.js standalone
-├── docker-compose.yml
+├── docker-compose.yml              # 로컬 개발 (포트 2개, CORS 필요)
+├── deploy/                         # 공개 서버 배포 (Caddy 단일 오리진, HTTPS 자동)
+│   ├── docker-compose.prod.yml
+│   ├── Caddyfile
+│   ├── .env.example
+│   └── provision.sh                # Ubuntu 한 대를 배포 상태로 (Oracle A1 기준)
 ├── .env.example                    # 모든 설정 변수
 ├── scripts/
 │   ├── dev.sh                      # 로컬 전체 기동
@@ -197,6 +202,8 @@ finding:<RULE_ID>-<nnn>      Finding
 - `docs/security-rules.md` — 보안 룰 6종 정의, 탐지 조건, **오탐 방지 조건**
 - `docs/roadmap.md` — Phase별 진행 상황과 남은 작업
 - `docs/tool-evaluation.md` — 기존 도구(sec3 / Trident / radar) 실측 평가와 자체 룰을 쓰는 이유
+- `docs/deploy.md` — 공개 서버 배포. `deploy/`는 Caddy로 단일 오리진을 만들어 CORS와
+  빌드 타임 API URL 문제를 없앤다. 로컬 개발용 `docker-compose.yml`과 별개다
 
 ---
 
