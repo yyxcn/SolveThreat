@@ -138,12 +138,13 @@ def header(s, num, title, sub=None):
 
 
 def footnote(s, body):
+    # 두 줄까지 들어간다. 게이트 설명처럼 한 줄로 줄이면 뜻이 깎이는 각주가 있다.
     text(
         s,
         M,
-        H - Inches(0.72),
+        H - Inches(0.84),
         CW,
-        Inches(0.4),
+        Inches(0.52),
         body,
         size=10,
         color=DIM,
@@ -346,7 +347,7 @@ def s04_pipeline(prs):
         ("GitHub URL", "주소 입력", ACCENT),
         ("Clone", "크기·경로 제한\n민감파일 삭제", ACCENT),
         ("Rust AST", "syn 2 Visitor\n#[program] 추출", ACCENT2),
-        ("보안 룰", "TF-001~005\n오탐 억제 조건", ACCENT2),
+        ("보안 룰", "TF-001~006\n억제 조건과 쌍", ACCENT2),
         ("Graph", "노드·엣지\norigin=static", OK),
         ("AI 레이어", "LangGraph 3노드\n해석 + 탐지", WARN),
         ("PDF 보고서", "11개 섹션\nWeasyPrint", OK),
@@ -386,7 +387,7 @@ def s04_pipeline(prs):
 
 def s05_rules(prs):
     s = slide(prs)
-    header(s, 5, "보안 룰 5종 — 각 룰은 '억제 조건'과 한 쌍이다", "탐지 조건만 있는 룰은 오탐 생성기다. 무엇을 보면 탐지를 취소할지가 룰의 절반이다.")
+    header(s, 5, "보안 룰 — 각 룰은 '억제 조건'과 한 쌍이다", "탐지 조건만 있는 룰은 오탐 생성기다. 무엇을 보면 탐지를 취소할지가 룰의 절반이다.")
 
     rows = [
         ("TF-001", "Missing Signer", "권한 계정이 서명하지 않음", "Signer<'info> / constraint에 is_signer"),
@@ -394,10 +395,11 @@ def s05_rules(prs):
         ("TF-003", "PDA Validation", "seeds 없음, 또는 seeds만 있고 bump 없음", "seeds + bump 동시 존재"),
         ("TF-004", "Account Relationship", "계정 간 관계 미검증", "has_one / require_keys_eq! 본문 검증"),
         ("TF-005", "Arbitrary CPI", "CPI 대상 program_id 미검증", "Program<'info, T> / 주소 비교"),
+        ("TF-006", "Unchecked Close Target", "close 대상을 호출자가 지정", "Signer / has_one = target / 주소 고정"),
     ]
     y = Inches(2.0)
     hdr = ["룰", "이름", "탐지", "억제(오탐 방지) 조건"]
-    cols = [Inches(1.0), Inches(2.1), Inches(3.55), Inches(4.8)]
+    cols = [Inches(1.0), Inches(2.5), Inches(3.3), Inches(4.65)]
     x = M
     for i, (h, w) in enumerate(zip(hdr, cols)):
         text(s, x + Inches(0.14), y, w, Inches(0.3), h, size=11, bold=True,
@@ -405,7 +407,7 @@ def s05_rules(prs):
         x += w
     y += Inches(0.42)
     for rid, name, det, sup in rows:
-        rect(s, M, y, CW, Inches(0.68), CARD)
+        rect(s, M, y, CW, Inches(0.58), CARD)
         x = M
         vals = [
             (rid, {"size": 12, "bold": True, "font": MONO, "color": ACCENT}),
@@ -414,15 +416,15 @@ def s05_rules(prs):
             (sup, {"size": 11, "color": OK, "font": MONO}),
         ]
         for (v, opt), w in zip(vals, cols):
-            text(s, x + Inches(0.14), y + Inches(0.21), w - Inches(0.2), Inches(0.4), v, **{
+            text(s, x + Inches(0.14), y + Inches(0.16), w - Inches(0.2), Inches(0.4), v, **{
                 "size": opt.get("size", 12),
                 "color": opt.get("color", TEXT),
                 "bold": opt.get("bold", False),
                 "font": opt.get("font", FONT),
             })
             x += w
-        y += Inches(0.78)
-    footnote(s, "룰 추가 시 samples/vault-vulnerable에서 탐지되고 samples/vault-safe에서 탐지되지 않는지 둘 다 확인한다. 후자가 더 중요하다.")
+        y += Inches(0.66)
+    footnote(s, "머지 게이트 — 감사받은 레포 4개에서 나온 건이 전부 사람 검증을 통과하고, vault-vulnerable 탐지·vault-safe 미탐지여야 한다.\nTF-007(duplicate mutable)은 이 게이트에서 탈락해 삭제했다. 최신 Anchor가 그 검사를 직접 수행한다.")
     return s
 
 
@@ -677,7 +679,7 @@ def s12_next(prs):
     text(s, M + Inches(0.35), y + Inches(0.3), half - Inches(0.7), Inches(0.35),
          "현재 한계", size=15, bold=True, color=WARN)
     lim = [
-        "정적 룰은 아직 5종 — 나머지는 AI 관찰로 덮지만, 관찰은 확정이 아니다",
+        "정적 룰 6종 — 나머지는 AI 관찰로 덮지만, 관찰은 확정이 아니다",
         "AI 관찰의 정밀도를 정답지로 측정하지 못했다. 샘플 3개를 손으로 읽었을 뿐",
         "정적 분석이라 런타임·경제 설계는 보지 못한다",
         "소스 토큰 예산(약 95K)을 넘는 대형 모노레포는 뒷부분 파일이 잘린다",
@@ -694,9 +696,9 @@ def s12_next(prs):
     text(s, rx + Inches(0.35), y + Inches(0.3), half - Inches(0.7), Inches(0.35),
          "다음 단계", size=15, bold=True, color=ACCENT)
     nxt = [
-        "Auditware/radar의 Anchor 템플릿 36종 통합 → 정적 룰 5 → 41",
+        "AI 관찰에서 반복 확인된 클래스를 TF-006처럼 정적 룰로 승격 (다음: 산술 오버플로)",
         "감사 보고서가 공개된 레포로 정답지를 만들어 정밀도·재현율 측정",
-        "AI 관찰 중 반복 확인된 패턴을 정적 룰로 승격",
+        "radar 재평가 — 템플릿별로 게이트를 통과하는 것만 선별 도입",
         "CI 연동 — PR마다 분석하고 Finding 증가 시 차단",
     ]
     yy = y + Inches(0.85)

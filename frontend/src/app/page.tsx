@@ -436,7 +436,7 @@ function ThreatPanel({
         </h3>
         {/* Dashed border, like the graph's ai edges: this did not come from a rule. */}
         <p className="text-[10px] text-zinc-600 mb-1.5 leading-relaxed">
-          Read from source by the model, outside the five rules. Not counted as findings.
+          Read from source by the model, outside the static rules. Not counted as findings.
         </p>
         <ul className="space-y-1.5">
           {tm.observations.map((o) => (

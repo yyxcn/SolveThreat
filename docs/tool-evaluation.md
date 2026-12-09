@@ -68,6 +68,24 @@ severity 상한은 `medium`이다. squads에서 radar가 15건 중에 묻어버�
   "시끄러운 스캐너가 여기를 지목했다, 소스로 검증하라"고 넘긴다. recall은 radar,
   precision은 모델. 다만 GPL-3.0 전환과 분석 시간 +22초를 감수해야 한다.
 
+## 평가가 만든 결과물
+
+측정은 두 가지를 바꿨다.
+
+**TF-006 `Unchecked Close Target` 추가.** radar와 `discover` 노드가 squads에서 독립적으로
+찾아낸 유일한 진짜 문제가 close 대상 미검증이었다. 룰로 만들면서 radar가 오탐을 낸
+`transaction_buffer_close.rs`는 기존 헬퍼 `struct_ties()`로, drift의 `ForceDeleteUser`는
+새로 넣은 `has_one = <target>` 억제로 걸러진다. 결과: 감사받은 레포 4개에서 6건
+(squads 1 + anchor의 테스트 픽스처 5), 전부 사람 검증 통과. `vault-safe` 0건.
+
+**TF-007 `Duplicate Mutable Accounts`는 작성 후 삭제.** 최신 Anchor가 이 검사를 직접 한다
+(`duplicate_mutable_account_keys.rs` 코드 생성, `#[account(mut, dup)]`이 예외 선언 문법).
+삭제 전 측정은 drift 24건 · squads 1건 · **vault-safe 1건** · 진짜 0건이었다.
+radar는 이 템플릿을 아직 배포하고 있다.
+
+두 번째가 더 중요한 교훈이다. 룰을 늘리는 작업의 대부분은 탐지 로직이 아니라
+**프레임워크가 이미 하는 일을 확인하는 것**이고, 그걸 건너뛴 룰셋이 radar의 15건이다.
+
 ## 재현
 
 측정 코드는 저장소에 넣지 않았다. radar가 GPL-3.0이고 이 저장소는 MIT라, 벤더링하지 않기로

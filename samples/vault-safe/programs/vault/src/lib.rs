@@ -46,6 +46,10 @@ pub mod vault {
         ctx.accounts.config.fee_bps = fee_bps;
         Ok(())
     }
+
+    pub fn close_vault(_ctx: Context<CloseVault>) -> Result<()> {
+        Ok(())
+    }
 }
 
 fn validate_amount(amount: u64, available: u64) -> Result<()> {
@@ -101,4 +105,13 @@ pub enum VaultError {
     InsufficientFunds,
     #[msg("arithmetic overflow")]
     Overflow,
+}
+
+#[derive(Accounts)]
+pub struct CloseVault<'info> {
+    // `has_one = authority` pins the rent destination to the key stored in the vault, so the
+    // caller cannot name it. Same feature as the vulnerable sample, no TF-006.
+    #[account(mut, close = authority, has_one = authority)]
+    pub vault: Account<'info, Vault>,
+    pub authority: Signer<'info>,
 }

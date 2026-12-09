@@ -45,6 +45,13 @@ TF_AI_DAILY_LIMIT=50
 | TF-003 | PDA used without `seeds` derivation, or `seeds` without `bump` |
 | TF-004 | Account relationship (`has_one`) not validated |
 | TF-005 | CPI to a program account that is never validated |
+| TF-006 | `close = target` where the caller names the destination |
+
+A rule ships only if every hit on four audited repositories (anchor, drift, squads,
+program-examples) survives human review, and it fires on `samples/vault-vulnerable` while
+staying silent on `samples/vault-safe`. One rule was written, measured and deleted under that
+gate — see [`docs/tool-evaluation.md`](docs/tool-evaluation.md), which also records why no
+off-the-shelf analyser is used.
 
 Rules are defined in [`docs/security-rules.md`](docs/security-rules.md), each paired with the
 suppression conditions for whatever Anchor already guarantees. A missing pattern is never, by

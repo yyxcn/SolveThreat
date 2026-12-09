@@ -71,6 +71,10 @@ pub mod vault {
         invoke(&ix, &[ctx.accounts.target_program.clone()])?;
         Ok(())
     }
+
+    pub fn close_vault(_ctx: Context<CloseVault>) -> Result<()> {
+        Ok(())
+    }
 }
 
 fn validate_amount(amount: u64, available: u64) -> Result<()> {
@@ -145,6 +149,18 @@ pub struct EmergencyDrain<'info> {
     pub vault: Account<'info, Vault>,
     pub target_program: AccountInfo<'info>,
     pub caller: Signer<'info>,
+}
+
+#[derive(Accounts)]
+pub struct CloseVault<'info> {
+    // Derivation and ownership are correct here on purpose: this struct is the control for
+    // TF-006 alone, so only the close destination is wrong.
+    #[account(mut, close = rent_destination, seeds = [b"vault", authority.key().as_ref()], bump, has_one = authority)]
+    pub vault: Account<'info, Vault>,
+    /// CHECK: anyone may be named here, which is the bug TF-006 looks for.
+    #[account(mut)]
+    pub rent_destination: UncheckedAccount<'info>,
+    pub authority: Signer<'info>,
 }
 
 #[error_code]

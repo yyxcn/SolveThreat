@@ -1,6 +1,6 @@
-# Security Rules (Phase 3)
+# Security Rules
 
-5종. 각 룰은 **탐지 조건**과 **오탐 방지 조건(Anchor가 이미 보장하는 것)**을 쌍으로 갖는다.
+6종. 각 룰은 **탐지 조건**과 **오탐 방지 조건(Anchor가 이미 보장하는 것)**을 쌍으로 갖는다.
 룰 추가 시 `samples/vault-vulnerable`에서 탐지 + `samples/vault-safe`에서 **미탐지**를 둘 다 확인한다.
 
 공통 판정 재료 — `AccountEntry.kind`, `constraints[]`, 같은 instruction 함수의 `macros[]`(수동 검증), `account_reads[]`.
@@ -154,3 +154,56 @@ PDA로 쓰이는 Account에 유도 검증이 없음.
 
 - **`@ CustomError` 구문** — `has_one = multisig @ MultisigError::X`에서 값이 에러까지 포함돼 `has_one` 비교가 전부 실패했다. Anchor에서 아주 흔한 문법이라 영향이 컸다. 값에서 `@` 이후를 잘라낸다 (`raw`에는 남긴다)
 - **`Context<S>`로 핸들러 매칭** — `#[program]` 모듈이 매크로로 생성되거나 주석 처리된 레포에서는 `is_instruction`만으로 핸들러를 찾을 수 없다. `Context<S>`를 받는 함수면 `S`의 핸들러로 본다
+
+---
+
+## TF-006 · Unchecked Close Target — Medium
+
+`#[account(mut, close = target)]`은 계정의 lamport를 전부 `target`으로 옮기고 데이터를 0으로 만든다.
+**Anchor는 `target`에 대해 아무것도 검증하지 않는다.** `target`이 맨 `UncheckedAccount`/`AccountInfo`면
+호출자가 수취인을 정한다.
+
+### 탐지 조건
+
+1. 어떤 `AccountEntry`가 `close = <name>` 제약을 갖는다
+2. `<name>`이 같은 구조체에 선언되어 있다 (없으면 판정 불가, 보고하지 않는다)
+3. `<name>`의 kind가 `UncheckedAccount` 또는 `AccountInfo`다
+
+### 오탐 방지 조건
+
+| 조건 | 왜 안전한가 |
+|---|---|
+| **`target`이 `Signer`** | 수취인이 직접 서명했다. 제3자가 가로챌 수 없다 |
+| **닫히는 계정이 `has_one = target`** | 수취인이 닫히는 계정의 상태 필드에 고정된다. 가장 강한 결속이다 |
+| **`target`이 `is_pinned`** | `seeds` · `address` · `has_one` · `owner` · `zero` · `init` · ATA 유도 중 하나로 주소가 고정됨 |
+| **`struct_ties(closed, target)`** | `constraint = buffer.creator == creator.key()`처럼 둘을 직접 비교하는 제약이 구조체 어디에든 있음 |
+| **`target`이 타입 계정** | `Account<T>`는 owner 검증을 받는다. 호출자가 고르긴 하지만 임의 주소를 지정할 수는 없다 |
+
+### 측정
+
+| 대상 | 결과 |
+|---|---|
+| `samples/vault-vulnerable` `CloseVault` | **탐지** (`close = rent_destination`, 맨 UncheckedAccount) |
+| `samples/vault-safe` `CloseVault` | **미탐지** (`close = authority` + `has_one = authority`) |
+| `squads-protocol/v4` | **1건** — `multisig_remove_spending_limit.rs:24`. `rent_collector`가 `/// CHECK: can be any account.`다. `discover` 노드와 Auditware/radar가 독립적으로 찾아낸 바로 그 지점 |
+| `coral-xyz/anchor` | 5건, 전부 `tests/` 내 최소 테스트 프로그램(`close = sol_dest`가 맨 UncheckedAccount). 정탐 |
+| `drift-labs/protocol-v2` | **0건**. `ForceDeleteUser`는 `has_one = authority` + `close = authority`라 억제됨 |
+| `solana-developers/program-examples` | 0건 |
+
+---
+
+## 삭제된 룰
+
+### TF-007 · Duplicate Mutable Accounts — 구현 후 삭제
+
+작성하고 측정한 뒤 지웠다. **최신 Anchor가 이 검사를 직접 수행한다.**
+
+- `lang/syn/src/codegen/accounts/duplicate_mutable_account_keys.rs`가 검사 코드를 생성하고
+  `try_accounts`가 실행한다
+- `#[account(mut, dup)]`이 **예외를 선언하는 문법**이다. 즉 기본값이 거부다
+- Anchor 자신의 테스트가 같은 계정을 두 번 넘겼을 때 `AnchorError`를 기대한다
+
+따라서 이것을 보고하면 Critical Rule 3(Anchor가 보장하는 것을 취약점으로 판정 금지) 위반이다.
+
+삭제 전 측정: `drift-labs/protocol-v2` 24건, `squads-protocol/v4` 1건, **`samples/vault-safe` 1건**,
+진짜 0건. Auditware/radar는 이 템플릿을 아직 배포한다 — `docs/tool-evaluation.md` 참조.

@@ -149,7 +149,7 @@
   <tr><th>Files in checkout</th><td>{{ r.repo.files_analyzed }}</td></tr>
   <tr><th>Rust functions parsed</th><td>{{ s.functions }}</td></tr>
   <tr><th>Method</th><td>Static AST analysis (<code>syn</code>), no execution, no build, no deployment</td></tr>
-  <tr><th>Rules applied</th><td>TF-001 signer · TF-002 owner · TF-003 PDA · TF-004 relationship · TF-005 arbitrary CPI</td></tr>
+  <tr><th>Rules applied</th><td>TF-001 signer · TF-002 owner · TF-003 PDA · TF-004 relationship · TF-005 arbitrary CPI · TF-006 close target</td></tr>
   <tr><th>Analysis time</th><td>{{ s.duration_ms }} ms</td></tr>
 </table>
 {% if r.repo.files_excluded %}
@@ -160,9 +160,9 @@
 <h3>Out of scope</h3>
 <p class="muted">
   Runtime behaviour, economic and oracle design, client/SDK code, deployment keys and upgrade
-  authority configuration, and any defect expressible only at execution time. The five rules
-  applied here do not cover arithmetic overflow, account closing/reinitialisation, or rent
-  handling.
+  authority configuration, and any defect expressible only at execution time. The six rules
+  applied here do not cover arithmetic overflow, account reinitialisation, or rent handling;
+  section 8 covers those classes without the backing of a tested rule.
 </p>
 
 <h2>3. System Architecture</h2>
@@ -275,7 +275,7 @@
 </div>
 {% endfor %}
 {% else %}
-<p class="muted">The model reported nothing outside the five rules.</p>
+<p class="muted">The model reported nothing outside the implemented rules.</p>
 {% endif %}
 
 <h2>9. Risk Assessment</h2>

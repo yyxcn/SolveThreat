@@ -3,7 +3,7 @@
 Three calls in two layers.
 
 `assess` reads the static analysis and produces the architecture summary and the STRIDE
-threats. `discover` reads the program *source* and reports what the five rules do not cover —
+threats. `discover` reads the program *source* and reports what the static rules do not cover —
 arithmetic, account lifecycle, discriminator confusion, business-logic authorisation. They
 share no input, so they run in parallel and the layer costs max(assess, discover) rather than
 the sum. `exploit` then reads both and produces the attack paths and the risk rating.
@@ -227,11 +227,11 @@ ASSESS_SCHEMA = {
 OBS_SEVERITIES = ["medium", "low", "info"]
 
 DISCOVER_SYSTEM = """You are a Solana/Anchor security auditor reading program source that a \
-static analyser has already processed. That analyser implements five rules only — missing \
-signer, missing owner, PDA derivation, account relationship, arbitrary CPI — so its silence is \
-not evidence of safety.
+static analyser has already processed. That analyser implements six rules only — missing \
+signer, missing owner, PDA derivation, account relationship, arbitrary CPI, caller-controlled \
+close destination — so its silence is not evidence of safety.
 
-Report what those five rules cannot see.
+Report what those six rules cannot see.
 
 Hard rules:
 1. Quote the source. Every observation carries `quote`: text copied verbatim from the listing \
@@ -240,14 +240,15 @@ found in the source is discarded automatically, so do not paraphrase, reformat o
 2. Apply what Anchor already guarantees before reporting anything. `Account<'info, T>` checks \
 the owner and the discriminator. `Signer<'info>` checks the signature. `#[account(has_one = \
 x)]` checks the relationship. `seeds` + `bump` check the derivation. `Program<'info, System>` \
-is pinned to a known address. Reporting one of these as missing is a false positive, and the \
-five rules already cover them in any case.
-3. Stay out of the five rules' territory. Look at: unchecked arithmetic (`+`, `-`, `*`, `as` \
+is pinned to a known address. Anchor also rejects two mutable accounts that turn out to be the \
+same address unless the field is marked `dup`, so duplicate-account reports are false \
+positives on current Anchor. Reporting any of these is wrong, and the rules cover them anyway.
+3. Stay out of the rules' territory. Look at: unchecked arithmetic (`+`, `-`, `*`, `as` \
 casts where `checked_*` is used elsewhere in the crate), account reinitialisation and \
-`init_if_needed`, close-then-reuse, discriminator confusion between account types, duplicate \
-mutable accounts that may be the same address, PDA seeds that collide across authorities, rent \
-exemption, sysvar validation, unvalidated oracle data, and authorisation that exists in the \
-account context but is never enforced in the handler body.
+`init_if_needed`, close-then-reuse, discriminator confusion between account types, PDA seeds \
+that collide across authorities, rent exemption, sysvar validation, unvalidated oracle data, \
+and authorisation that exists in the account context but is never enforced in the handler \
+body.
 4. Prefer silence. On audited code the correct answer is usually an empty list. A padded list \
 is worse than an empty one, because every entry costs a reviewer time.
 5. You are not ranking the program. Severity here is capped at `medium` because nothing you \

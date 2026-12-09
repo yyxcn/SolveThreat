@@ -218,7 +218,7 @@ class AttackPath(BaseModel):
 
 
 class Observation(BaseModel):
-    """Something the AI read in the source that the five rules do not cover.
+    """Something the AI read in the source that the static rules do not cover.
 
     Deliberately NOT a `Finding`. A Finding is produced by a rule with a suppression condition
     that was tested against audited repositories; an Observation is a model reading code. They

@@ -1,7 +1,7 @@
 """Collect program source for the `discover` node.
 
-The five rules are the coverage ceiling of the static analyser, and until now they were also
-the ceiling of the AI layer: `build_context` only carries source inside a finding's
+The static rules are the coverage ceiling of the analyser, and until now they were also the
+ceiling of the AI layer: `build_context` only carries source inside a finding's
 `code_evidence`, so a repository with no findings reached the model with zero lines of code.
 squads-protocol/v4 came back clean because the model had nothing to read, not because it read
 and approved.

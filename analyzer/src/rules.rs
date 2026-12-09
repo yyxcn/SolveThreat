@@ -47,6 +47,7 @@ pub fn run(analysis: &mut Analysis, root: &Path) {
             tf002_missing_owner(&ctx, &src, st, e, &mut out);
             tf003_pda_validation(&ctx, &src, st, e, &mut out);
             tf004_relationship(&ctx, &src, st, e, &mut out);
+            tf006_close_target(&ctx, &src, st, e, &mut out);
         }
     }
     for f in &analysis.functions {
@@ -665,6 +666,103 @@ fn tf004_relationship(
         });
     }
 }
+
+/// TF-006 — `close = target` where the caller picks the target.
+///
+/// Anchor's `close` drains the account's lamports into `target` and then zeroes it. Anchor
+/// verifies nothing about `target`: if it is an `UncheckedAccount` the caller names the
+/// destination, so the rent of every closed account is free to take.
+///
+/// Measured on `squads-protocol/v4`: this is the one real issue in that repository that both
+/// the discover node and Auditware/radar located. radar also reported
+/// `transaction_buffer_close.rs`, where `constraint = transaction_buffer.creator ==
+/// creator.key()` sits two lines above the `close` — `struct_ties` below is exactly the
+/// suppression it lacked. See docs/tool-evaluation.md.
+fn tf006_close_target(
+    ctx: &Ctx,
+    src: &SourceCache,
+    st: &AccountsStruct,
+    e: &AccountEntry,
+    out: &mut Vec<Finding>,
+) {
+    let Some(target) = value_of(e, "close") else { return };
+    let target = target.trim().to_string();
+    if target.is_empty() {
+        return;
+    }
+    // Only a target declared in this very context is checkable.
+    let Some(t) = st.accounts.iter().find(|a| a.name == target) else { return };
+
+    // A signer chose to receive the rent, so nobody else can take it.
+    if t.is_signer_type {
+        return;
+    }
+    // The closed account itself names the target: `#[account(close = authority, has_one =
+    // authority)]` pins the destination to a field of the state being closed, which is the
+    // strongest tie there is. Measured: without this, drift's audited `ForceDeleteUser` was
+    // reported — `struct_ties` misses it because `has_one = authority` names the target but
+    // not the account carrying the attribute.
+    if has_value(e, "has_one", &target) {
+        return;
+    }
+    // Anchor fixes the address itself, or the struct ties the target to the closed account by
+    // hand (`constraint = buffer.creator == creator.key()`).
+    if is_pinned(t) || struct_ties(st, &e.name, &target) {
+        return;
+    }
+    // A typed account is owner-checked; the rent still goes somewhere the caller picked, but
+    // the destination is at least a known account of a known program. Report only the raw
+    // case, which is the one an attacker can point anywhere.
+    if !is_unchecked(&t.kind) {
+        return;
+    }
+    let ix = ctx.ix_for(&st.file, &st.name);
+    out.push(Finding {
+        id: String::new(),
+        rule_id: "TF-006".into(),
+        title: "Close destination is caller-controlled".into(),
+        severity: MEDIUM,
+        confidence: CONFIRMED,
+        origin: "static",
+        file: st.file.clone(),
+        line: e.line,
+        function: ix.map(|f| f.name.clone()),
+        account: Some(format!("{}.{}", st.name, e.name)),
+        code_evidence: src.field(&st.file, e.line),
+        description: format!(
+            "`{}.{}` is closed with `close = {target}`, and `{target}` is `{}` with no `seeds`, \
+             `address`, `has_one` or `constraint` fixing it, and it does not sign. Anchor checks \
+             nothing about a close destination.",
+            st.name, e.name, t.ty_raw
+        ),
+        impact: format!(
+            "Whoever calls this instruction names `{target}`, so the rent released by closing \
+             `{}` is paid to an account of the caller's choosing rather than to the party that \
+             funded it.",
+            e.name
+        ),
+        recommendation: format!(
+            "Pin `{target}`: make it a `Signer`, add `address = ...`, or tie it to the closed \
+             account with `has_one` or a `constraint` comparing the two keys."
+        ),
+        detection_method: "ast_rule:tf006_close_target".into(),
+        node_ids: vec![
+            acct_id(&st.file, &st.name, &e.name),
+            acct_id(&st.file, &st.name, &target),
+        ]
+        .into_iter()
+        .chain(ix_id(ctx, ix))
+        .collect(),
+        cwe: Some("CWE-732"),
+    });
+}
+
+// TF-007 (duplicate mutable accounts) was written, measured and removed. Anchor rejects the
+// case itself: `lang/syn/src/codegen/accounts/duplicate_mutable_account_keys.rs` generates the
+// check, `try_accounts` runs it, and `#[account(mut, dup)]` is the opt-out. Reporting it would
+// break Critical Rule 3. Measured before removal: 24 hits on drift-labs/protocol-v2, 1 on
+// audited squads, 1 on the vault-safe control, 0 real. Auditware/radar still ships this
+// template — see docs/tool-evaluation.md.
 
 fn tf005_arbitrary_cpi(ctx: &Ctx, src: &SourceCache, f: &Function, out: &mut Vec<Finding>) {
     if !f.is_instruction {

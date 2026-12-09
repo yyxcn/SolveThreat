@@ -7,7 +7,7 @@ flowchart TD
     U[사용자: GitHub URL] --> R[backend/app/repo.py<br/>clone · 크기제한 · 민감파일 제외]
     R --> A["analyzer (Rust)<br/>syn AST · Anchor 제약 · 콜그래프"]
     A -->|stdout JSON| P[backend/app/analyzer.py<br/>파싱 + Pydantic 검증]
-    P --> RU[rules<br/>보안 룰 5종]
+    P --> RU[rules<br/>보안 룰 6종]
     RU --> F["Finding[]<br/>origin=static"]
     P --> G[graph.py<br/>Node/Edge 생성]
     G --> GS["SecurityGraph<br/>origin=static"]

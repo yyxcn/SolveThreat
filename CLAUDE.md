@@ -11,7 +11,7 @@
 파이프라인: `GitHub URL → Clone → Rust/Anchor AST 추출 → 보안 룰 → Graph → AI 위협모델 → PDF`
 
 AI 레이어는 두 가지를 한다. **해석**(Opus: 정적 Finding을 STRIDE·공격경로로 묶음)과
-**탐지**(Haiku: 룰 5종이 못 보는 클래스를 소스에서 직접 읽음). 후자의 출력은 Finding이
+**탐지**(Haiku: 정적 룰이 못 보는 클래스를 소스에서 직접 읽음). 후자의 출력은 Finding이
 아니라 Observation이고, 절대 합산하지 않는다 — Critical Rule 4b.
 
 ## Critical Rules
@@ -40,7 +40,7 @@ Solana-Busan/
 │       ├── model.rs                # 출력 스키마 (schemas.py와 미러링)
 │       ├── project.rs              # Cargo.toml/Anchor.toml 탐색, 레포 상대경로 변환
 │       ├── extract.rs              # syn Visitor: #[program]·#[derive(Accounts)]·제약·콜그래프
-│       └── rules.rs                # 보안 룰 엔진 5종 (TF-001~005)
+│       └── rules.rs                # 보안 룰 엔진 6종 (TF-001~006)
 │
 ├── backend/                        # Python (FastAPI)
 │   ├── pyproject.toml
@@ -148,8 +148,15 @@ Solana 프로그램은 상태를 갖지 않는다. 모든 데이터는 외부에
 - **has_one** — `vault.authority == authority.key()` 같은 계정 간 관계 검증.
 - **CPI (Cross-Program Invocation)** — 다른 프로그램 호출. 대상 program_id를 검증하지 않으면(Arbitrary CPI) 공격자가 악성 프로그램을 지정할 수 있다.
 
-우선 구현 룰 5종: Missing Signer Check · Missing Owner Check · PDA Validation Failure ·
-Account Relationship Validation · Arbitrary CPI. 정의는 `docs/security-rules.md`.
+구현된 룰 6종: Missing Signer Check · Missing Owner Check · PDA Validation Failure ·
+Account Relationship Validation · Arbitrary CPI · Unchecked Close Target.
+정의는 `docs/security-rules.md`.
+
+**룰을 추가할 때의 게이트**(`docs/tool-evaluation.md`의 측정이 세운 기준):
+감사받은 레포 4개(anchor · drift · squads · program-examples)에서 나오는 건이 전부
+사람 검증을 통과해야 하고, `samples/vault-vulnerable`에서 탐지되며 `samples/vault-safe`에서
+탐지되지 않아야 한다. TF-007(duplicate mutable accounts)은 이 게이트에서 탈락해 삭제했다 —
+최신 Anchor가 그 검사를 직접 수행한다(`#[account(mut, dup)]`가 예외 선언 문법).
 
 ## Coding Conventions
 
@@ -187,7 +194,7 @@ finding:<RULE_ID>-<nnn>      Finding
 - `docs/architecture.md` — 시스템 구조 다이어그램(Mermaid), 모듈 책임, 데이터 흐름
 - `docs/analyzer-output.md` — Rust 분석기 JSON 스키마 (실측 예시 포함)
 - `docs/graph-schema.md` — Node/Edge 타입, ID 규칙, 렌더링 규칙
-- `docs/security-rules.md` — 보안 룰 5종 정의, 탐지 조건, **오탐 방지 조건**
+- `docs/security-rules.md` — 보안 룰 6종 정의, 탐지 조건, **오탐 방지 조건**
 - `docs/roadmap.md` — Phase별 진행 상황과 남은 작업
 - `docs/tool-evaluation.md` — 기존 도구(sec3 / Trident / radar) 실측 평가와 자체 룰을 쓰는 이유
 

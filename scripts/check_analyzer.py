@@ -43,7 +43,9 @@ def main() -> int:
     prog = v["programs"][0]
     assert prog["name"] == "vault"
     assert prog["program_id"] == "Vau1t11111111111111111111111111111111111111", prog["program_id"]
-    assert prog["instructions"] == ["initialize", "deposit", "withdraw", "update_config", "emergency_drain"]
+    assert prog["instructions"] == [
+        "initialize", "deposit", "withdraw", "update_config", "emergency_drain", "close_vault",
+    ], prog["instructions"]
 
     # on-chain state structs
     assert {x["name"] for x in v["state_accounts"]} == {"Vault", "Config"}
@@ -103,6 +105,7 @@ def check_findings(v: dict, s: dict) -> None:
         ("TF-004", "Withdraw.vault"),                # vault.authority <-> authority unlinked
         ("TF-004", "UpdateConfig.config"),
         ("TF-005", "EmergencyDrain.target_program"), # invoke() on an AccountInfo program
+        ("TF-006", "CloseVault.vault"),              # close = rent_destination, caller-named
     }
     assert expected <= got, f"MISSED: {expected - got}"
     assert got <= expected, f"UNEXPECTED: {got - expected}"
