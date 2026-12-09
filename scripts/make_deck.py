@@ -76,11 +76,11 @@ def text(
         p.space_after = Pt(opt.get("space", space))
         if line or opt.get("line"):
             p.line_spacing = opt.get("line", line)
-        r = p.runs[0] if p.runs else p.add_run()
-        r.font.size = Pt(opt.get("size", size))
-        r.font.color.rgb = opt.get("color", color)
-        r.font.bold = opt.get("bold", bold)
-        r.font.name = opt.get("font", font)
+        for r in p.runs or [p.add_run()]:
+            r.font.size = Pt(opt.get("size", size))
+            r.font.color.rgb = opt.get("color", color)
+            r.font.bold = opt.get("bold", bold)
+            r.font.name = opt.get("font", font)
     return box
 
 
@@ -142,9 +142,9 @@ def footnote(s, body):
     text(
         s,
         M,
-        H - Inches(0.84),
+        H - Inches(1.0),
         CW,
-        Inches(0.52),
+        Inches(0.62),
         body,
         size=10,
         color=DIM,
@@ -164,11 +164,11 @@ def centered(shape, body, size, color, bold=False, font=FONT):
         p.text = txt
         p.alignment = PP_ALIGN.CENTER
         p.space_after = Pt(opt.get("space", 2))
-        r = p.runs[0] if p.runs else p.add_run()
-        r.font.size = Pt(opt.get("size", size))
-        r.font.color.rgb = opt.get("color", color)
-        r.font.bold = opt.get("bold", bold)
-        r.font.name = opt.get("font", font)
+        for r in p.runs or [p.add_run()]:
+            r.font.size = Pt(opt.get("size", size))
+            r.font.color.rgb = opt.get("color", color)
+            r.font.bold = opt.get("bold", bold)
+            r.font.name = opt.get("font", font)
 
 
 # ── Slides ─────────────────────────────────────────────────────────────────
@@ -266,7 +266,7 @@ def s02_problem(prs):
             ('"이 프로그램은 무엇을 하는가"가 아니라 "무엇을 검증하지 않는가"', {"size": 21, "bold": True}),
         ],
     )
-    footnote(s, "Solana 주요 사고 유형: signer 누락 · owner 미확인 · PDA 미검증 · 계정 관계 미검증 · 임의 CPI")
+    footnote(s, "Solana 주요 사고 유형: signer 누락 · owner 미확인 · PDA 미검증 · 계정 관계 미검증 · 임의 CPI · close 대상 미검증")
     return s
 
 
@@ -350,7 +350,7 @@ def s04_pipeline(prs):
         ("보안 룰", "TF-001~006\n억제 조건과 쌍", ACCENT2),
         ("Graph", "노드·엣지\norigin=static", OK),
         ("AI 레이어", "LangGraph 3노드\n해석 + 탐지", WARN),
-        ("PDF 보고서", "11개 섹션\nWeasyPrint", OK),
+        ("PDF 보고서", "12개 섹션\nWeasyPrint", OK),
     ]
     n = len(steps)
     gap = Inches(0.17)
@@ -524,7 +524,7 @@ def s08_ai(prs):
     y = Inches(1.95)
     nodes = [
         ("assess", "Opus 5.5", "정적 Finding을 읽고\n아키텍처 + STRIDE 위협", ACCENT),
-        ("discover", "Haiku 5.5", "프로그램 소스를 직접 읽고\n룰 5종 밖을 찾는다", OK),
+        ("discover", "Haiku 5.5", "프로그램 소스를 직접 읽고\n정적 룰 밖을 찾는다", OK),
     ]
     nw = Inches(3.3)
     for i, (t, m, d, col) in enumerate(nodes):
@@ -564,7 +564,7 @@ def s08_ai(prs):
 
 def s09_proof(prs):
     s = slide(prs)
-    header(s, 9, "검증 — '탐지한다'가 아니라 '틀린 걸 안 낸다'", "같은 엔진, 같은 룰. 입력만 다르다.")
+    header(s, 9, "검증 — '탐지한다'가 아니라 '틀린 걸 안 낸다'", "같은 엔진, 같은 룰, 같은 모델. 입력만 다르다.")
 
     y = Inches(2.05)
     half = CW / 2 - Inches(0.18)
@@ -576,11 +576,12 @@ def s09_proof(prs):
          "squads-protocol/v4", size=19, bold=True, font=MONO)
     text(s, M + Inches(0.35), y + Inches(1.15), half - Inches(0.7), Inches(1.7),
          [
-             ("757 파일 · 36 instruction · 120 account", {"size": 12, "color": MUTED, "font": MONO}),
-             ("정적 Finding 0건 · 위험도 info", {"size": 20, "bold": True, "color": OK}),
-             ("AI 관찰 1건 (low) — 기각 0건", {"size": 14, "bold": True, "color": TEXT}),
-             ("소스 24만 자를 읽고 낸 유일한 지적이 `/// CHECK: can be any account.` 주석이었다. "
-              "Anchor 검증을 수동으로 끈 자리이고, 실제 감사에서 짚는 지점이다.",
+             ("757 파일 · 36 instruction · 120 account · 60초", {"size": 12, "color": MUTED, "font": MONO}),
+             ("정적 Finding 1건 · 위험도 low", {"size": 19, "bold": True, "color": OK}),
+             ("AI 관찰 1건 · 기각 0건", {"size": 14, "bold": True, "color": TEXT}),
+             ("그 1건이 TF-006이다. `close = rent_collector`이고 rent_collector는 "
+              "`/// CHECK: can be any account.` — 감사받은 코드에서 우리가 찾은 전부이고, "
+              "오탐은 없다.",
               {"size": 11, "color": MUTED, "line": 1.4}),
          ], space=8)
 
@@ -592,15 +593,15 @@ def s09_proof(prs):
          "samples/vault-vulnerable", size=19, bold=True, font=MONO)
     text(s, rx + Inches(0.35), y + Inches(1.15), half - Inches(0.7), Inches(1.7),
          [
-             ("1 프로그램 · 5 instruction · 19 account", {"size": 12, "color": MUTED, "font": MONO}),
-             ("정적 Finding 9건 · 위험도 critical", {"size": 20, "bold": True, "color": DANGER}),
-             ("AI 관찰 3건 — 룰 5종 밖", {"size": 14, "bold": True, "color": TEXT}),
+             ("1 프로그램 · 6 instruction · 19 account", {"size": 12, "color": MUTED, "font": MONO}),
+             ("정적 Finding 10건 · 위험도 critical", {"size": 19, "bold": True, "color": DANGER}),
+             ("AI 관찰 3건 — 정적 룰 밖", {"size": 14, "bold": True, "color": TEXT}),
              ("unchecked 뺄셈 `total_deposited -= amount`, fee_bps 상한 없음, "
               "emergency_drain의 서명자-권한 미연결. 전부 룰이 못 보는 클래스다.",
               {"size": 11, "color": MUTED, "line": 1.4}),
          ], space=8)
 
-    footnote(s, "두 결과 모두 Docker 안에서 재현했다. AI 관찰은 인용문이 실제 소스에 있는지 대조한 뒤에만 실린다. 실패하면 버리고, 버린 내역을 부록에 적는다.")
+    footnote(s, "두 결과 모두 Docker 컨테이너 안에서 재현했다. AI 관찰은 인용문이 실제 소스에 있는지 대조한 뒤에만 실리고, 실패하면 버린 내역을 부록에 적는다.\n같은 엔진을 감사받은 레포 4개(anchor · drift · squads · program-examples)에 돌린 전체 결과는 docs/tool-evaluation.md에 있다.")
     return s
 
 
@@ -642,7 +643,7 @@ def s11_stack(prs):
     groups = [
         ("정적 분석", ACCENT, ["Rust 1.94", "syn 2 (visit/full)", "proc-macro2 span-locations", "walkdir · toml · clap"]),
         ("백엔드", ACCENT2, ["Python 3.15", "FastAPI · Pydantic v2", "SQLite (WAL, 영속)", "Jinja2 → WeasyPrint"]),
-        ("AI", WARN, ["Claude Opus 5.5", "LangGraph (오케스트레이션)", "JSON Schema 구조화 출력", "일일 호출 상한 (원자적)"]),
+        ("AI", WARN, ["해석 — Opus 5.5", "탐지 — Haiku 5.5", "LangGraph 3노드 (병렬)", "JSON Schema 구조화 출력", "일일 호출 상한 (원자적)"]),
         ("프런트 · 배포", OK, ["Next.js 16 App Router", "TypeScript · Tailwind", "@xyflow/react 그래프", "Docker Compose 2서비스"]),
     ]
     y = Inches(2.0)

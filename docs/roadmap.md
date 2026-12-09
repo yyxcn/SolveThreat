@@ -2,6 +2,26 @@
 
 ## 완료
 
+### Phase 9 — AI 탐지 레이어와 도구 평가 ✅ (2026-12-09)
+- **`discover` 노드** — 정적 룰이 커버리지 상한이던 구조를 깼다. 이전에는 AI에게 가는 소스가
+  Finding의 `code_evidence` 400자뿐이라 룰이 안 터지면 전달되는 코드가 0줄이었다.
+  squads가 위협 0건이었던 건 모델이 읽고 판단한 게 아니라 읽을 게 없었던 것이다.
+  LangGraph 3노드 `(assess ∥ discover) → exploit`, discover는 `claude-haiku-5-5`
+  (대조쌍에서 Opus와 동등, 입력 단가 1/30). 분석 1회 $0.36 → $0.39.
+- **`Observation` 스키마** — Finding과 분리. 개수에 합산하지 않고 UI는 점선, PDF는 독립 섹션 8.
+  `validate.py`가 `quote`를 분석한 소스와 대조해 없으면 버린다.
+- **기존 도구 실측 평가** → `docs/tool-evaluation.md`. sec3·Trident·solana-lints는 탈락,
+  Auditware/radar는 엔진을 떼어내 직접 측정했다. 감사받은 squads에서 우리 0건 대 radar 15건,
+  표본 5건 중 1건만 진짜. 도입하지 않는다.
+- **TF-006 추가 / TF-007 삭제** — 둘 다 측정이 지목했다. TF-007은 최신 Anchor가 직접
+  검사해서(`#[account(mut, dup)]`가 예외 선언 문법) 폐기.
+- **PDF 표 잘림 수정** — `table-layout: fixed` + `overflow-wrap: anywhere`.
+  `auto` 레이아웃은 끊을 수 없는 긴 토큰의 min-content 폭을 합산해, 합이 A4를 넘어도
+  컬럼을 줄이지 않고 그대로 잘라낸다.
+- **발표자료** `scripts/make_deck.py` → `docs/SolveThreat-발표자료.pptx` 13장.
+  Keynote로 PDF 내보내 13장 전부 눈으로 확인했다.
+
+
 ### Phase 0 — 환경·설계
 - 툴체인 확인: Rust 1.94 / Python 3.15 / Node 24 / anchor-cli 0.32.1 / solana-cli 3.1.12
 - 아키텍처, 스키마, ID 규칙 확정 → `CLAUDE.md`, `docs/`
@@ -150,8 +170,16 @@ WeasyPrint가 없는 호스트에서는 503과 함께 HTML 경로를 안내한�
 - **`store.py` SQLite 영속화** — 인메모리 dict는 재시작 시 소실되고 워커가 2개 이상이면 깨진다
 - **동시 실행 제한**(`TF_MAX_CONCURRENT`) — clone+파싱은 무거워서 무제한이면 호스트가 고갈된다
 
-미검증: 이 머신에 Docker가 없어 **이미지 빌드를 실행해보지 못했다.** Rust 스테이지가 쓰는
-`cargo build --release --locked`는 격리된 복사본에서 따로 검증했다.
+**검증 완료(2026-12-09).** `docker compose up --build`로 두 이미지를 빌드하고 컨테이너
+안에서 전 경로를 돌렸다 — 샘플 분석 + Claude 위협모델 + PDF 12쪽, 그리고
+`https://github.com/squads-protocol/v4` 실제 clone(757파일, commit `3a39735d`).
+
+그 과정에서 고친 것:
+- `frontend/.dockerignore`가 없었다. 빌드 컨텍스트가 `./frontend`라 루트 `.dockerignore`가
+  적용되지 않아 호스트의 `node_modules`와 `.next`가 이미지로 복사되고 있었다
+- deps 단계가 `pnpm-workspace.yaml`을 복사하지 않아 `allowBuilds` 설정이 누락됐다
+- `NEXT_PUBLIC_API`·`TF_CORS_ORIGINS`를 환경변수로 뺐다. 다른 호스트에 올릴 때 고칠 파일이
+  `.env` 하나가 된다
 
 ### Phase 7 — 통합 ✅
 전체 파이프라인 연결·오류 처리 완료. 공개 레포 **4개**로 end-to-end 검증(위 2차 오탐 검증 표).
@@ -162,7 +190,7 @@ UI는 브라우저에서 사용 확인했다.
 | 리스크 | 상태 |
 |---|---|
 | syn이 Anchor 매크로를 못 읽음 | **해소** (Phase 2에서 검증) |
-| 룰 오탐 폭발 | **2차 해소** — 레포 4개에서 613→214건. squads(감사 완료)는 0건. 레포가 늘면 재발 가능 |
+| 룰 오탐 폭발 | **2차 해소** — 레포 4개에서 613→214건. 이후 TF-006 추가로 +6건(전부 사람 검증 통과). 레포가 늘면 재발 가능 |
 | `account_reads`가 불완전(`ctx.accounts.X`만 추적) | TF-002를 "실제 접근한 계정"으로만 한정해 회피 중. 정확도 개선 필요 |
 | `macro_rules!`로 생성된 instruction 미탐 | 미검증. 실제 레포에서 확인 필요 |
 | 모듈 간 동명 함수 구분 못 함 → 콜그래프 모호 | Phase 3 후반 |
@@ -170,4 +198,7 @@ UI는 브라우저에서 사용 확인했다.
 | UI를 브라우저에서 눈으로 확인 안 함 | **해소** — 사용 확인 완료 |
 | `impl` 검증 메서드를 어떤 instruction이 쓰는지 모름 | `access_control` 부착 여부를 보지 않고 impl 블록 전체를 신뢰한다. 호출되지 않는 `validate()`가 있으면 과억제된다 |
 | 싱글톤 판정이 seed 토큰 문자열 휴리스틱 | 상수뿐인 seed를 싱글톤으로 본다. 같은 타입을 PDA가 아닌 주소에도 만드는 프로그램이면 뚫린다 |
-| WeasyPrint 시스템 의존성(cairo/pango) 설치 | 미확인. Phase 6 전에 점검 |
+| WeasyPrint 시스템 의존성(cairo/pango) 설치 | **해소** — Docker 이미지에 포함, 컨테이너에서 PDF 생성 확인. macOS는 `brew install pango` 필요 |
+| `tests/` 하위 프로그램을 감사 대상으로 본다 | 미결. TF-006이 `coral-xyz/anchor`에서 낸 5건이 전부 테스트 픽스처다. 정탐이지만 감사 보고서에는 노이즈다 |
+| AI Observation의 정밀도를 정답지로 측정 못 함 | 미결. 샘플 3개를 사람이 읽고 타당 판정한 수준. 인용문 대조로 환각은 막지만 "맞는 지적인가"는 미측정 |
+| discover 소스 토큰 예산(약 95K) 초과 시 뒷부분 파일 누락 | 미결. squads(757파일)에서 42파일 포함, 18파일 제외됐다. 제외 사실은 로그에만 남고 보고서에 안 드러난다 |
