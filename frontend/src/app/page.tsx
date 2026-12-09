@@ -148,6 +148,16 @@ export default function Dashboard() {
             </span>
           </div>
         )}
+        {result?.ai_error && (
+          <div className="px-4 py-1 bg-amber-950/50 border-t border-amber-900/50 text-[11px] text-amber-300 flex items-center gap-1.5">
+            <AlertTriangle size={12} />
+            <strong>THREAT MODEL UNAVAILABLE</strong>
+            <span className="text-amber-400/70">
+              Static analysis succeeded and the findings below are real. The AI threat model
+              failed: {result.ai_error}
+            </span>
+          </div>
+        )}
         {error && (
           <div className="px-4 py-1.5 bg-rose-950/60 border-t border-rose-900/60 text-[11px] text-rose-300">
             {error}

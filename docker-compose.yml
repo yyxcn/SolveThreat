@@ -6,8 +6,14 @@ services:
       # Add the deployed frontend origin here before going public.
       TF_CORS_ORIGINS: "http://localhost:3000"
       TF_MAX_CONCURRENT: "2"
-      # ANTHROPIC_API_KEY: set to switch the AI provider off mock (never commit it)
-      TF_AI_PROVIDER: "mock"
+      # "mock" needs no key. Set TF_AI_PROVIDER=claude to use the Claude workflow.
+      TF_AI_PROVIDER: "${TF_AI_PROVIDER:-mock}"
+      # Passed through from the host environment or .env — never written into this file.
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      TF_CLAUDE_MODEL: "${TF_CLAUDE_MODEL:-claude-opus-5-5}"
+      TF_CLAUDE_EFFORT: "${TF_CLAUDE_EFFORT:-high}"
+      # A reachable API with a key on it is spendable by anyone. Cap the paid calls per day.
+      TF_AI_DAILY_LIMIT: "${TF_AI_DAILY_LIMIT:-50}"
     volumes:
       - threatforge-data:/data
 

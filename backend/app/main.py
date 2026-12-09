@@ -47,8 +47,16 @@ def health() -> dict:
     try:
         binary = str(analyzer.binary())
     except analyzer.AnalyzerError as exc:
-        return {"ok": False, "analyzer": str(exc), "pdf": builder.pdf_available()}
-    return {"ok": True, "analyzer": binary, "pdf": builder.pdf_available()}
+        return {"ok": False, "analyzer": str(exc), "pdf": builder.pdf_available(), "ai": _ai_name()}
+    return {"ok": True, "analyzer": binary, "pdf": builder.pdf_available(), "ai": _ai_name()}
+
+
+def _ai_name() -> str:
+    """Which provider a deployment actually resolved. Reports the name only — never the key."""
+    try:
+        return getattr(get_provider(), "name", "unknown")
+    except Exception as exc:  # a missing optional dependency must not take /health down
+        return f"unavailable: {type(exc).__name__}"
 
 
 @app.get("/api/samples")
@@ -175,10 +183,23 @@ def _run(analysis_id: str, req: AnalyzeRequest) -> None:
         result.data_source = "static"
 
         if req.use_ai:
-            provider = get_provider()
-            tm = validate(provider.threat_model(sa, result.graph), sa, result.graph)
-            result.threat_model = tm
-            result.data_source = "mock" if tm.is_mock else "static_ai"
+            # The static analysis already succeeded. An AI failure degrades the threat model;
+            # it must not discard findings that have code evidence behind them.
+            try:
+                provider = get_provider()
+                limit = config.AI_DAILY_LIMIT
+                # The mock provider costs nothing, so only a paid run draws on the budget.
+                if provider.is_mock or limit < 0 or store.claim_ai_slot(limit):
+                    tm = validate(provider.threat_model(sa, result.graph), sa, result.graph)
+                    result.threat_model = tm
+                    result.data_source = "mock" if tm.is_mock else "static_ai"
+                else:
+                    result.ai_error = (
+                        f"daily AI budget reached ({limit}/day); static analysis only"
+                    )
+            except Exception as exc:
+                log.exception("threat modelling failed for %s", analysis_id)
+                result.ai_error = f"{type(exc).__name__}: {exc}"
 
         result.stats = _stats(result, started)
         result.status = "done"

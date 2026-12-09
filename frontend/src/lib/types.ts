@@ -116,6 +116,8 @@ export interface AnalysisResult {
     files_excluded: string[];
   };
   error: string | null;
+  /** Static analysis succeeded but threat modelling did not. Findings are still valid. */
+  ai_error: string | null;
   programs: { name: string; program_id: string | null; instructions: string[] }[];
   findings: Finding[];
   graph: SecurityGraph;

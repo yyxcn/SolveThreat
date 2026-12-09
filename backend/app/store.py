@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import Iterator
 
 from .config import DB_PATH, RETENTION
@@ -23,6 +24,11 @@ CREATE TABLE IF NOT EXISTS analyses (
     payload     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS analyses_created ON analyses (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_usage (
+    day TEXT PRIMARY KEY,
+    n   INTEGER NOT NULL
+);
 """
 
 
@@ -62,6 +68,33 @@ def save(result: AnalysisResult) -> None:
             "(SELECT id FROM analyses ORDER BY created_at DESC LIMIT ?)",
             (RETENTION,),
         )
+
+
+def claim_ai_slot(limit: int) -> bool:
+    """Reserve one paid AI run for today, or refuse. Returns False when the day is spent.
+
+    A deployed API key is spendable by anyone who can reach the endpoint, so the cap has to live
+    below the request handler. Atomic in one statement: two concurrent analyses cannot both take
+    the last slot.
+    """
+    if limit <= 0:
+        return False
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    with _db() as conn:
+        row = conn.execute(
+            "INSERT INTO ai_usage (day, n) VALUES (?, 1) "
+            "ON CONFLICT(day) DO UPDATE SET n = n + 1 WHERE ai_usage.n < ? "
+            "RETURNING n",
+            (day, limit),
+        ).fetchone()
+    return row is not None
+
+
+def ai_used_today() -> int:
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    with _db() as conn:
+        row = conn.execute("SELECT n FROM ai_usage WHERE day = ?", (day,)).fetchone()
+    return row[0] if row else 0
 
 
 def get(analysis_id: str) -> AnalysisResult | None:

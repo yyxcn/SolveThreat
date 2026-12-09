@@ -266,6 +266,9 @@ class AnalysisResult(BaseModel):
     data_source: DataSource = "static"
     repo: RepoInfo
     error: str | None = None
+    # Set when the static analysis succeeded but threat modelling did not. The findings stay
+    # valid; only the AI layer is missing, and the UI says so instead of pretending.
+    ai_error: str | None = None
     programs: list[ProgramInfo] = []
     findings: list[Finding] = []
     graph: SecurityGraph = SecurityGraph()

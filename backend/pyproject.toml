@@ -9,7 +9,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ai = ["langgraph>=0.2", "langchain-anthropic>=0.3"]
+# LangGraph orchestrates the workflow; Claude is called through the official SDK so prompt
+# caching, structured outputs and refusal fallbacks stay under our control.
+ai = ["langgraph>=0.2", "anthropic>=2.0"]
 report = ["jinja2>=3.1", "weasyprint>=61"]
 
 [tool.setuptools.packages.find]

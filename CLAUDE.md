@@ -18,6 +18,7 @@
 4. **정적 분석 결과와 AI 추론을 섞지 않는다.** 모든 노드·엣지·Finding은 `origin: static | ai`를 가진다. UI는 `static`을 실선, `ai`를 점선으로 렌더한다.
 5. **AI는 새 노드 ID를 발명할 수 없다.** AI가 반환한 `node_ids`가 정적 분석 결과에 없으면 파이프라인이 버린다. 검증은 `backend/app/ai/validate.py`에서 한다.
 6. **API Key와 설정을 코드에 넣지 않는다.** 전부 `app/config.py`를 통한 환경변수. `.env`는 `.gitignore`에 있다. 새 설정이 필요하면 `config.py`와 `.env.example` 양쪽에 추가한다.
+6b. **AI 실패가 정적 분석 결과를 죽이지 않는다.** 위협 모델링이 실패하면 `ai_error`에 담고 Finding은 그대로 내보낸다. 또 **키가 붙은 API는 누구나 돈을 쓸 수 있으므로** 유료 호출은 `TF_AI_DAILY_LIMIT`로 하루 단위 상한을 둔다(`store.claim_ai_slot`, 원자적).
 7. **민감 파일은 분석과 AI 전송에서 제외한다.** `.env*`, `*.pem`, `*id.json`, `*keypair*`, `secrets*`. 제외 목록은 `backend/app/repo.py` 한 곳에만 둔다.
 8. **Mock AI 결과물에는 `DEMO / MOCK DATA` 표시를 반드시 넣는다.** `data_source="mock"`이면 UI 배너와 PDF 워터마크가 강제된다.
 9. **스키마는 두 곳에 있다.** `analyzer/src/model.rs`와 `backend/app/schemas.py`. **반드시 함께 수정**하고 `scripts/check_analyzer.py`를 돌린다.
@@ -49,8 +50,8 @@ Solana-Busan/
 │       ├── ai/
 │       │   ├── base.py             # Provider 인터페이스 (교체 가능)
 │       │   ├── mock.py             # Mock AI Provider (API Key 없이 전 파이프라인 테스트)
-│       │   ├── claude.py           # (미구현) Claude API
-│       │   ├── workflow.py         # (미구현) LangGraph 워크플로
+│       │   ├── claude.py           # Claude 클라이언트(구조화 출력·refusal fallback) + Provider
+│       │   ├── workflow.py         # LangGraph 2노드: assess → exploit
 │       │   └── validate.py         # AI 출력 검증 — 없는 ID 전부 거부
 │       └── report/
 │           ├── builder.py          # Jinja2 렌더 · PDF 생성 (없으면 HTML로 degrade)
@@ -87,7 +88,7 @@ Solana-Busan/
 | 정적 분석 | Rust 1.94 · `syn` 2 (full/visit/extra-traits) · `proc-macro2` span-locations | 라인 번호에 span-locations 필수 |
 | | `walkdir` · `toml` · `clap` · `serde_json` | |
 | 백엔드 | Python 3.15 · FastAPI · Pydantic v2 | |
-| AI | Provider 인터페이스 → Mock(현재) → LangGraph + Claude API(Phase 5) | Claude Code 구독과 별개인 API Key는 요구하지 않음 |
+| AI | Provider 인터페이스 · Mock(키 없이) · **LangGraph + Claude API**(`claude-opus-5-5`) | 공식 `anthropic` SDK 직접 호출. LangGraph는 오케스트레이션 전담 |
 | 프런트 | Next.js(App Router) · TypeScript · Tailwind · `@xyflow/react` · lucide-react | |
 | 보고서 | Jinja2 → WeasyPrint | |
 | 그래프 분석 | NetworkX | 공격 경로 탐색이 필요한 Phase 5에 도입. 그 전엔 미사용 |
@@ -109,7 +110,11 @@ python3 scripts/check_analyzer.py
 ./scripts/dev.sh                            # analyzer 빌드 → 테스트 → api :8000 → web :3000
 
 # 개별
-cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000
+cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000   # .env를 config.py가 읽는다
+# AI 레이어만 단독 확인 (서버 없이)
+cd backend && .venv/bin/python -c "
+from app import analyzer, graph; from app.ai.base import get_provider
+sa=analyzer.run('../samples/vault-vulnerable'); print(get_provider().threat_model(sa, graph.build(sa)).risk)"
 cd frontend && pnpm install && pnpm dev     # :3000
 cd frontend && pnpm lint && pnpm build
 

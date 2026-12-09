@@ -16,7 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 RUN pip install --no-cache-dir \
-      "fastapi>=0.110" "uvicorn[standard]>=0.27" "pydantic>=2.6" "jinja2>=3.1" "weasyprint>=61"
+      "fastapi>=0.110" "uvicorn[standard]>=0.27" "pydantic>=2.6" "jinja2>=3.1" "weasyprint>=61" \
+      "langgraph>=0.2" "anthropic>=2.0"
 
 COPY backend/app ./app
 COPY samples ./samples

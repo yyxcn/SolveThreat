@@ -43,5 +43,6 @@ def validate(tm: ThreatModel, sa: StaticAnalysis, graph: SecurityGraph) -> Threa
 
     tm.threats = threats
     tm.attack_paths = paths
-    tm.dropped = dropped
+    # The provider may already have recorded its own failures here; both belong in the list.
+    tm.dropped = list(tm.dropped) + dropped
     return tm

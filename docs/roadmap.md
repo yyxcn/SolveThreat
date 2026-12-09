@@ -94,11 +94,44 @@ Phase 1(프런트/백엔드 스캐폴드)보다 앞세운 이유: 프로젝트 �
 - `origin="ai"`는 점선 렌더로 정적 분석과 구분
 - 노드 상한 1500. **Finding이 참조하는 노드는 상한과 무관하게 항상 포함**(안 그러면 가장 중요한 노드가 먼저 잘림)
 
-### Phase 5 — AI 위협 모델링 ✅ (Mock)
+### Phase 5 — AI 위협 모델링 ✅ (Claude 실연동)
+
+`ai/claude.py` + `ai/workflow.py`. **LangGraph가 오케스트레이션, Claude 호출은 공식 `anthropic`
+SDK**로 한다 — 구조화 출력(`output_config.format`), refusal fallback, 토큰 계측을 래퍼 뒤에
+숨기지 않기 위해서다. 모델은 `claude-opus-5-5`, adaptive thinking, effort=high.
+
+워크플로는 **2노드**다. `assess`(아키텍처 + STRIDE 위협) → `exploit`(공격 경로 + 위험 평가).
+처음엔 4노드였는데 측정해보니 **출력 JSON 스키마가 프롬프트 캐시 프리픽스에 포함**된다.
+스키마가 다른 호출은 서로의 캐시를 절대 읽지 못하고 쓰기 비용(1.25배)만 낸다:
+
+| | 입력 단위 | 실측(program-examples) | 지연 |
+|---|---|---|---|
+| 4노드 + 캐싱 | 5.0 | $0.72 | 82초 |
+| **2노드, 캐싱 없음** | **2.0** | **$0.36** | **61초** |
+
+캐시를 켜둔 채 4노드로 두는 것이 가장 나쁜 조합이었다. 한 호출 안에서는 스키마 필드 순서가
+추론 순서를 유지한다(architecture → threats, paths → risk).
+
+측정 결과:
+
+| 대상 | 호출 | 토큰(in/out) | 시간 | 결과 |
+|---|---|---|---|---|
+| vault-vulnerable | 2 | 13.2K / 6.1K | 58초 | 위협 4~5건, 경로 1~2건, risk=critical, dropped 0 |
+| **vault-safe** | 2 | 4.4K / 0.6K | 10초 | **위협 0건**, risk=info. "program looks sound" 명시 |
+| program-examples (47 프로그램) | 2 | 55.7K / 6.7K | 61초 | 위협 7건, 경로 1건, risk=high |
+
+`vault-safe`에서 **위협을 지어내지 않는 것**이 AI 레이어의 오탐 테스트다. 모델이 스스로
+"이 평가는 분석기가 검사하는 범위만 다루며 비즈니스 로직과 산술 정확성은 포함하지 않는다"는
+한계까지 붙였다.
+
+컨텍스트는 상한이 걸려 있다(Finding 60건, 노드 400개, 코드 근거 400자). 실측 최대 40K 토큰 —
+1682노드 레포에서도 폭발하지 않는다. Finding이 참조하는 노드는 상한과 무관하게 먼저 들어간다.
+
+#### Mock Provider (키 없이, 유지)
 `ai/base.py`(Provider 인터페이스) · `mock.py`(STRIDE·공격경로·위험평가) · `validate.py`.
 `validate.py`가 AI가 반환한 node_id/finding_id를 정적 분석 결과와 대조해 **없는 것은 버리고
 버린 이유를 `dropped[]`에 남긴다** — UI에 "Rejected AI claims"로 표시된다.
-LangGraph·Claude 연동은 미구현(인터페이스만 준비).
+키 없이 전 파이프라인을 돌릴 수 있어야 하므로 지운 게 아니라 남겼다. `TF_AI_PROVIDER=mock`.
 
 ## 남은 작업
 
