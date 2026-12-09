@@ -31,6 +31,44 @@ Phase 1(프런트/백엔드 스캐폴드)보다 앞세운 이유: 프로젝트 �
 | `samples/vault-safe` | **0건** — 오탐 없음 |
 | `solana-developers/program-examples` (47 프로그램 / 110 instruction) | 12건 (confirmed 7, needs_review 5), 0.19초 |
 
+#### 2차 오탐 검증 — 감사받은 프로덕션 프로토콜 3개 추가 (2026-12-09)
+
+감사를 통과한 코드에서 Finding이 쏟아지면 그게 오탐이다. 그 기준으로 측정했다.
+
+| 레포 | 성격 | 전 | 후 | confirmed | needs_review |
+|---|---|---|---|---|---|
+| `squads-protocol/v4` | 감사 완료 멀티시그 | 22 | **0** | 0 | 0 |
+| `drift-labs/protocol-v2` | 감사 완료 perp DEX | 407 | 89 | 54 | 35 |
+| `coral-xyz/anchor` | 프레임워크 테스트 픽스처 | 172 | 114 | 76 | 38 |
+| `solana-developers/program-examples` | 예제 모음 | 12 | 11 | 3 | 8 |
+| **합계** | | **613** | **214** | **133** | **81** |
+
+`coral-xyz/anchor`의 114건은 **전부 `tests/`·`examples/` 아래**다. 프레임워크가 자기 기능을
+검증하려고 최소한으로 쓴 픽스처이고, 프로덕션 코드에서는 0건이다.
+
+`drift-labs/protocol-v2`는 master에서 `#[program]` 모듈의 **instruction 245개가 전부 주석
+처리**되어 있다(분석기 문제가 아니다). `Context<S>`를 받는 `handle_*` 함수로 핸들러를 찾도록
+고쳐 본문 분석을 복구했다.
+
+이번에 잡은 **오탐 원인 9개** (전부 수정):
+
+1. **싱글톤 PDA를 다중 인스턴스로 오인** — `State: seeds = [b"drift_state"]`처럼 seed가 상수뿐이면 그 타입의 주소는 하나뿐이라 바꿔 끼울 계정이 존재하지 않는다. 다른 구조체에 `seeds`가 없어도 안전하다. (drift 138건)
+2. **`has_one`을 PDA 검증으로 인정하지 않음** — `Account<T>` + `has_one = authority` + `authority: Signer`가 Anchor에서 대체를 막는 정석이다. (drift 61건)
+3. **관계 검증이 반대쪽 계정에 있음** — `constraint = admin.key() == state.admin`이 `admin` 필드에 붙어 있는데 룰은 `state` 필드만 봤다. 구조체 전체의 제약을 본다.
+4. **헬퍼 함수 검증을 못 읽음** — `constraint = is_stats_for_user(&user, &user_stats)?`. 내용을 읽을 수 없으면 "미검증"이라 단정하지 않는다.
+5. **반대 방향 PDA 유도** — `constituent_target_base`가 `lp_pool.key()`로 유도되면 관계는 구조적으로 강제된다.
+6. **authority 게이트 instruction** — state가 서명자에 묶여 있으면 외부인은 애초에 도달하지 못한다. 불일치는 관리자 자신의 실수지 공격이 아니다.
+7. **`@ CustomError` 구문 파싱 실패 (추출기 버그)** — `has_one = multisig @ MultisigError::X`에서 값이 `multisig @ MultisigError::X`로 잡혀 **모든 `has_one` 비교가 실패**했다. Anchor에서 아주 흔한 문법이다.
+8. **`impl <Accounts>::validate()` 미탐 (추출기 버그)** — Anchor의 `#[access_control(ctx.accounts.validate())]`는 검증을 impl 블록에 둔다. 핸들러 본문만 보면 전부 놓친다. `Function.impl_type`을 추가해 연결했다. **squads 22건이 0건이 된 주된 이유.**
+9. **핸들러를 못 찾았는데 confirmed로 단정** — 본문을 읽지 못한 상태에서 "본문에 `is_signer` 검사가 없다"고 서술했다. 이제 `needs_review`로 내리고 서술도 바꾼다.
+
+추가로 판정 기준 2개를 정리했다.
+
+- **의도적 permissionless**: 쓰기 대상 계정이 전부 주소 고정(`seeds`/`address`/`has_one`/`init`)이면 호출자에게 선택의 여지가 없다. 서명이 없는 것은 설계(rent 회수, crank)지 인증 누락이 아니다.
+- **`/// CHECK:` 주석**: Anchor는 unchecked 계정에 이 주석을 강제한다. 작성자가 "다른 곳에서 검증한다"고 명시한 것이다. 검증할 수 없으니 숨기지 않되 `confirmed`로 단정하지 않는다.
+
+#### 1차 오탐 검증
+
 실제 레포를 돌려 잡은 **오탐 원인 5개** (전부 수정 완료, 174건 → 12건):
 
 1. `Mint`/`TokenAccount` 같은 SPL 외부 타입을 프로그램 상태로 오인 → PDA 추론을 **자기 크레이트가 선언한 상태 타입**으로 한정
@@ -82,20 +120,21 @@ WeasyPrint가 없는 호스트에서는 503과 함께 HTML 경로를 안내한�
 미검증: 이 머신에 Docker가 없어 **이미지 빌드를 실행해보지 못했다.** Rust 스테이지가 쓰는
 `cargo build --release --locked`는 격리된 복사본에서 따로 검증했다.
 
-### Phase 7 — 통합 (부분 완료)
-전체 파이프라인 연결·오류 처리 완료. 공개 레포 **1개**로 end-to-end 검증
-(`solana-developers/program-examples`: clone→1414 파일→키페어 3개 제외→47 프로그램→12건→2.0초).
-남은 것: 레포 2~3개 추가 검증, UI 브라우저 실사용 확인.
+### Phase 7 — 통합 ✅
+전체 파이프라인 연결·오류 처리 완료. 공개 레포 **4개**로 end-to-end 검증(위 2차 오탐 검증 표).
+UI는 브라우저에서 사용 확인했다.
 
 ## 미결 리스크
 
 | 리스크 | 상태 |
 |---|---|
 | syn이 Anchor 매크로를 못 읽음 | **해소** (Phase 2에서 검증) |
-| 룰 오탐 폭발 | **1차 해소** — 실제 레포 1개에서 174→12건. 레포가 늘면 재발 가능 |
+| 룰 오탐 폭발 | **2차 해소** — 레포 4개에서 613→214건. squads(감사 완료)는 0건. 레포가 늘면 재발 가능 |
 | `account_reads`가 불완전(`ctx.accounts.X`만 추적) | TF-002를 "실제 접근한 계정"으로만 한정해 회피 중. 정확도 개선 필요 |
 | `macro_rules!`로 생성된 instruction 미탐 | 미검증. 실제 레포에서 확인 필요 |
 | 모듈 간 동명 함수 구분 못 함 → 콜그래프 모호 | Phase 3 후반 |
 | 대형 레포 성능 | 측정됨: 1414 파일 / 905 함수 → 2.0초. 그래프 1500노드는 브라우저가 느릴 수 있어 기본 "At risk only" |
-| UI를 브라우저에서 눈으로 확인 안 함 | HTTP 200·빌드 통과만 확인. 레이아웃 깨짐 가능 |
+| UI를 브라우저에서 눈으로 확인 안 함 | **해소** — 사용 확인 완료 |
+| `impl` 검증 메서드를 어떤 instruction이 쓰는지 모름 | `access_control` 부착 여부를 보지 않고 impl 블록 전체를 신뢰한다. 호출되지 않는 `validate()`가 있으면 과억제된다 |
+| 싱글톤 판정이 seed 토큰 문자열 휴리스틱 | 상수뿐인 seed를 싱글톤으로 본다. 같은 타입을 PDA가 아닌 주소에도 만드는 프로그램이면 뚫린다 |
 | WeasyPrint 시스템 의존성(cairo/pango) 설치 | 미확인. Phase 6 전에 점검 |

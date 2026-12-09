@@ -122,3 +122,35 @@ PDA로 쓰이는 Account에 유도 검증이 없음.
 | `needs_review` | 추가 검증 필요 | 휴리스틱(이름 패턴)만으로 판정 |
 
 `needs_review`는 UI와 보고서에서 **확인된 취약점과 분리 표시**한다 (Critical Rule 2·3).
+
+---
+
+## 전 룰 공통 억제 조건
+
+개별 룰 조건보다 먼저 적용된다. 전부 감사받은 프로덕션 레포에서 오탐을 확인하고 추가했다
+(근거와 수치는 `docs/roadmap.md` 2차 오탐 검증).
+
+| 조건 | 적용 룰 | 왜 안전한가 |
+|---|---|---|
+| **상수 seed PDA (싱글톤)** | TF-003 | `seeds = [b"drift_state"]`처럼 seed에 계정 키나 인자가 없으면 그 타입의 주소는 하나뿐이다. 바꿔 끼울 두 번째 계정이 존재하지 않는다 |
+| **`has_one`** | TF-003 | `Account<T>` + `has_one = authority` + `authority: Signer`가 Anchor에서 계정 대체를 막는 정석이다 |
+| **구조체 전체의 관계 제약** | TF-003 · TF-004 | `constraint = admin.key() == state.admin`은 `admin` 필드에 붙지만 `state`와의 관계를 검증한다. 어느 쪽 필드에 붙어 있어도 인정한다 |
+| **헬퍼 함수 제약** | TF-003 · TF-004 | `constraint = is_stats_for_user(&user, &user_stats)?`의 내용은 읽을 수 없다. 읽지 못한 것을 "미검증"이라 단정하지 않는다 (Critical Rule 3) |
+| **반대 방향 PDA 유도** | TF-004 | 형제 계정이 이 계정의 키로 유도되면 관계는 구조적으로 강제된다 |
+| **authority 게이트** | TF-003 · TF-004 | 서명자가 프로그램 상태에 묶여 있으면(`has_one = admin` + `admin: Signer`) 외부인은 instruction에 도달하지 못한다. 불일치는 관리자 자신의 실수지 공격이 아니다 |
+| **`impl <Accounts>::validate()`** | TF-001 · TF-003 · TF-004 | Anchor의 `#[access_control(ctx.accounts.validate())]`는 검증을 impl 블록에 둔다. `Function.impl_type`으로 연결해 핸들러 본문과 같이 취급한다 |
+| **쓰기 대상 전부 주소 고정** | TF-001 | 호출자에게 선택의 여지가 없으면 무서명은 설계(rent 회수, crank)지 인증 누락이 아니다 |
+| **`zero`** | TF-003 · TF-004 | `init`과 같다. 새 계정은 아직 무엇과도 관계가 없다 |
+| **`signer` 제약 / `Signer` 타입** | TF-002 | 지갑은 System Program 소유다. 주장할 소유 프로그램이 없다 |
+
+### confirmed로 단정하지 않는 조건
+
+| 조건 | 결과 | 이유 |
+|---|---|---|
+| 핸들러를 못 찾음 | `needs_review` · MEDIUM | 본문을 읽지 못했으면 "본문에 검사가 없다"고 쓸 수 없다 |
+| `/// CHECK:` 주석 보유 | `needs_review` · MEDIUM | Anchor가 unchecked 계정에 강제하는 주석. 작성자가 다른 곳에서 검증한다고 명시한 것이다. 검증할 수 없으니 숨기지 않되 단정하지도 않는다 |
+
+### 파서 레벨에서 고친 것
+
+- **`@ CustomError` 구문** — `has_one = multisig @ MultisigError::X`에서 값이 에러까지 포함돼 `has_one` 비교가 전부 실패했다. Anchor에서 아주 흔한 문법이라 영향이 컸다. 값에서 `@` 이후를 잘라낸다 (`raw`에는 남긴다)
+- **`Context<S>`로 핸들러 매칭** — `#[program]` 모듈이 매크로로 생성되거나 주석 처리된 레포에서는 `is_instruction`만으로 핸들러를 찾을 수 없다. `Context<S>`를 받는 함수면 `S`의 핸들러로 본다

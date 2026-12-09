@@ -92,6 +92,9 @@ struct Ctx<'a> {
     /// State types declared in each crate. SPL types like `Mint`/`TokenAccount` are not here,
     /// so PDA reasoning never fires on accounts the program does not itself define.
     state_types: HashSet<Key<'a>>,
+    /// Accounts-struct -> its `impl` methods. Anchor's `#[access_control(ctx.accounts.validate())]`
+    /// puts the authorization check there, so a rule that reads only the handler sees nothing.
+    validators: HashMap<Key<'a>, Vec<&'a Function>>,
     program: Option<&'a str>,
 }
 
@@ -100,10 +103,24 @@ impl<'a> Ctx<'a> {
         let crates = a.crates.as_slice();
         let ckey = |file: &str| -> &'a str { crate_of(crates, file) };
 
+        // Any function taking `Context<S>` is the handler for `S`. Matching on `is_instruction`
+        // alone loses programs that dispatch to `handle_*` helpers, or whose `#[program]` module
+        // is generated or commented out — and then no rule can see the checks in the body.
         let mut instructions: HashMap<Key, Vec<&Function>> = HashMap::new();
         for f in &a.functions {
-            if let (true, Some(ctx_ty)) = (f.is_instruction, f.ctx_type.as_deref()) {
-                instructions.entry((ckey(&f.file), ctx_ty)).or_default().push(f);
+            if let Some(ctx_ty) = f.ctx_type.as_deref() {
+                let v = instructions.entry((ckey(&f.file), ctx_ty)).or_default();
+                if f.is_instruction {
+                    v.insert(0, f);
+                } else {
+                    v.push(f);
+                }
+            }
+        }
+        let mut validators: HashMap<Key, Vec<&Function>> = HashMap::new();
+        for f in &a.functions {
+            if let Some(t) = f.impl_type.as_deref() {
+                validators.entry((ckey(&f.file), t)).or_default().push(f);
             }
         }
         let pubkey_fields = a
@@ -145,6 +162,7 @@ impl<'a> Ctx<'a> {
             pubkey_fields,
             pda_types,
             state_types,
+            validators,
             structs: a
                 .accounts_structs
                 .iter()
@@ -160,6 +178,30 @@ impl<'a> Ctx<'a> {
 
     fn accounts_struct(&self, file: &str, name: &str) -> Option<&'a AccountsStruct> {
         self.structs.get(&(crate_of(self.crates, file), name)).copied()
+    }
+
+    /// True when an `impl <struct>` method asserts something about `subject`. Anchor's
+    /// `access_control` runs these before the handler, so they are part of the instruction.
+    fn validated_in_impl(&self, file: &str, struct_name: &str, subject: &str) -> bool {
+        self.validators
+            .get(&(crate_of(self.crates, file), struct_name))
+            .is_some_and(|fns| {
+                fns.iter().any(|f| {
+                    body_mentions(
+                        f,
+                        &["require_keys_eq", "require_eq", "require", "find_program_address"],
+                        subject,
+                    )
+                })
+            })
+    }
+
+    /// True when an `impl <struct>` method performs any assertion at all. Used only to refuse a
+    /// `confirmed` verdict: a check we cannot attribute is still a check.
+    fn has_impl_checks(&self, file: &str, struct_name: &str) -> bool {
+        self.validators
+            .get(&(crate_of(self.crates, file), struct_name))
+            .is_some_and(|fns| fns.iter().any(|f| !f.macros.is_empty()))
     }
 
     fn ix_for(&self, file: &str, struct_name: &str) -> Option<&'a Function> {
@@ -196,6 +238,13 @@ fn tf001_no_signer(ctx: &Ctx, src: &SourceCache, st: &AccountsStruct, out: &mut 
     if !mutates && !does_cpi {
         return;
     }
+    if all_writes_pinned(st) {
+        return;
+    }
+    // `access_control` may verify the caller before the handler runs.
+    if ctx.has_impl_checks(&st.file, &st.name) {
+        return;
+    }
     // Suppression: the body may verify a signature by hand.
     if let Some(f) = ix {
         if f.macros.iter().any(|m| m.raw.contains("is_signer")) {
@@ -214,12 +263,23 @@ fn tf001_no_signer(ctx: &Ctx, src: &SourceCache, st: &AccountsStruct, out: &mut 
         .map(|a| a.name.as_str())
         .collect();
 
+    // Without the handler we cannot see a manual `is_signer` check, so the structural fact is
+    // all we have — reporting it as confirmed would claim a body we never read.
+    let (severity, confidence, body_clause) = match ix {
+        Some(_) => (HIGH, CONFIRMED, "and the body performs no `is_signer` check, "),
+        None => (
+            MEDIUM,
+            NEEDS_REVIEW,
+            "and the handler for this context could not be located, so a manual signature check \
+             in the body cannot be ruled out — ",
+        ),
+    };
     out.push(Finding {
         id: String::new(),
         rule_id: "TF-001".into(),
         title: "Instruction requires no signature".into(),
-        severity: HIGH,
-        confidence: CONFIRMED,
+        severity,
+        confidence,
         origin: "static",
         file: st.file.clone(),
         line: st.line,
@@ -227,7 +287,8 @@ fn tf001_no_signer(ctx: &Ctx, src: &SourceCache, st: &AccountsStruct, out: &mut 
         account: Some(st.name.clone()),
         code_evidence: src.lines(&st.file, st.line, 1),
         description: format!(
-            "No account in `{}` is a `Signer<'info>` or carries `#[account(signer)]`, and the body              performs no `is_signer` check, yet the instruction {}.{}",
+            "No account in `{}` is a `Signer<'info>` or carries `#[account(signer)]`, {body_clause}\
+             yet the instruction {}.{}",
             st.name,
             match (mutates, does_cpi) {
                 (true, true) => "mutates accounts and performs a CPI",
@@ -332,8 +393,10 @@ fn tf002_missing_owner(
         return;
     }
     // `seeds` pins the address by derivation, and `init` means this program creates the account
-    // and therefore owns it. Either way an owner check adds nothing.
-    if has(e, "seeds") || e.is_init || is_address_derived(e) {
+    // and therefore owns it. Either way an owner check adds nothing. `signer` makes it a wallet:
+    // Anchor verifies the signature and a wallet is owned by the system program, so there is no
+    // owning program worth asserting.
+    if has(e, "seeds") || e.is_init || has(e, "signer") || e.is_signer_type || is_address_derived(e) {
         return;
     }
     let ix = ctx.ix_for(&st.file, &st.name);
@@ -349,7 +412,11 @@ fn tf002_missing_owner(
     if !used {
         return;
     }
-    let (severity, confidence) = (HIGH, CONFIRMED);
+    let (severity, confidence) = if src.has_check_doc(&st.file, e.line) {
+        (MEDIUM, NEEDS_REVIEW)
+    } else {
+        (HIGH, CONFIRMED)
+    };
 
     out.push(Finding {
         id: String::new(),
@@ -453,9 +520,21 @@ fn tf003_pda_validation(
     if *other_struct == st.name.as_str() {
         return;
     }
+    // A constant-seed PDA is unique: no second account of the type exists to substitute in.
+    if seeds_are_constant(other_seeds) {
+        return;
+    }
     // Suppression: a fresh account cannot be related to anything yet; and an explicit identity
-    // constraint or a manual find_program_address check does the same job as `seeds`.
-    if e.is_init || IDENTITY_CONSTRAINTS.iter().any(|k| has(e, k)) {
+    // constraint, a `has_one` tie, or a manual find_program_address check does the same job as
+    // `seeds`. `has_one = authority` with a signing authority is the idiomatic Anchor way to
+    // stop substitution, so treating it as unvalidated flags most correct programs.
+    if is_fresh(e) || has(e, "has_one") || IDENTITY_CONSTRAINTS.iter().any(|k| has(e, k)) {
+        return;
+    }
+    if struct_is_authority_gated(st) || has_opaque_pair_constraint(st, e) {
+        return;
+    }
+    if ctx.validated_in_impl(&st.file, &st.name, &e.name) {
         return;
     }
     if let Some(f) = ix {
@@ -508,13 +587,16 @@ fn tf004_relationship(
     e: &AccountEntry,
     out: &mut Vec<Finding>,
 ) {
-    if e.is_init {
+    if is_fresh(e) {
         return;
     }
     let Some(inner) = e.inner_ty.as_deref() else { return };
     let Some((state_file, fields)) = ctx.pubkey_fields.get(&ctx.key(&st.file, inner)) else {
         return;
     };
+    if struct_is_authority_gated(st) || has_opaque_pair_constraint(st, e) {
+        return;
+    }
     let ix = ctx.ix_for(&st.file, &st.name);
     let seeds = value_of(e, "seeds").unwrap_or_default();
 
@@ -526,18 +608,25 @@ fn tf004_relationship(
         if has_value(e, "has_one", field) {
             continue;
         }
-        // `constraint = vault.authority == authority.key()` does the job by hand.
-        if e.constraints.iter().any(|c| c.key == "constraint" && c.raw.contains(field)) {
+        // `constraint = vault.authority == authority.key()` does the job by hand, and it may sit
+        // on either account of the pair.
+        if struct_ties(st, &e.name, field) {
             continue;
         }
-        // PDA derivation over that key enforces the relationship structurally.
-        if seeds.contains(field) {
+        // PDA derivation over that key enforces the relationship structurally, in either
+        // direction: this account derived from `field`, or `field` derived from this account.
+        if mentions_word(&seeds, field) || sibling_derived_from(st, field, &e.name) {
             continue;
         }
         if let Some(f) = ix {
             if body_mentions(f, &["require_keys_eq", "require_eq", "require"], field) {
                 continue;
             }
+        }
+        if ctx.validated_in_impl(&st.file, &st.name, field)
+            || ctx.validated_in_impl(&st.file, &st.name, &e.name)
+        {
+            continue;
         }
 
         out.push(Finding {
@@ -673,6 +762,161 @@ fn is_address_derived(e: &AccountEntry) -> bool {
         .any(|c| DERIVED_PREFIXES.iter().any(|p| c.key.starts_with(p)))
 }
 
+/// Method calls that appear in seed expressions without making the address dynamic.
+const SEED_METHODS: [&str; 10] = [
+    "as_ref", "as_bytes", "as_slice", "to_le_bytes", "to_be_bytes", "to_bytes", "unwrap", "into",
+    "borrow", "iter",
+];
+
+/// True when every seed is a literal or a const, so the type has exactly one possible address.
+/// A unique account cannot be swapped for another of its type, which is the risk `seeds` guards
+/// against. Seeds that mix in an account key or an instruction argument address many accounts,
+/// and there the guard matters.
+/// shortcut: a program that also creates this type at a non-PDA address would defeat this,
+/// revisit if a real repo does that.
+fn seeds_are_constant(seeds: &str) -> bool {
+    let mut bare = String::with_capacity(seeds.len());
+    let mut chars = seeds.chars();
+    let mut in_str = false;
+    while let Some(c) = chars.next() {
+        if in_str {
+            match c {
+                '\\' => {
+                    chars.next();
+                }
+                '"' => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        if c == '"' {
+            in_str = true;
+            continue;
+        }
+        bare.push(c);
+    }
+    for w in bare.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+        if w.is_empty() || w == "b" {
+            continue;
+        }
+        if w.starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        if w.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
+            continue;
+        }
+        if SEED_METHODS.contains(&w) {
+            continue;
+        }
+        return false;
+    }
+    true
+}
+
+fn is_ident_byte(c: u8) -> bool {
+    c == b'_' || c.is_ascii_alphanumeric()
+}
+
+/// `contains` would match `admin` inside `admin_hot_wallet`, which silently suppresses findings.
+fn mentions_word(hay: &str, word: &str) -> bool {
+    let b = hay.as_bytes();
+    hay.match_indices(word).any(|(i, _)| {
+        let before = i == 0 || !is_ident_byte(b[i - 1]);
+        let j = i + word.len();
+        before && (j >= b.len() || !is_ident_byte(b[j]))
+    })
+}
+
+/// True when any constraint in the struct names both accounts. Anchor code often validates a
+/// relationship from the other side (`constraint = admin.key() == state.admin` sits on `admin`,
+/// not on `state`), so looking only at this field's constraints misses real validation.
+fn struct_ties(st: &AccountsStruct, a: &str, b: &str) -> bool {
+    st.accounts
+        .iter()
+        .flat_map(|x| x.constraints.iter())
+        .any(|c| {
+            matches!(c.key.as_str(), "constraint" | "has_one")
+                && mentions_word(&c.raw, a)
+                && mentions_word(&c.raw, b)
+        })
+}
+
+/// True when the account's address is fixed by Anchor rather than chosen by the caller.
+fn is_pinned(e: &AccountEntry) -> bool {
+    e.is_init
+        || has(e, "seeds")
+        || has(e, "address")
+        || has(e, "has_one")
+        || has(e, "owner")
+        || has(e, "zero")
+        || is_address_derived(e)
+}
+
+/// True when every account the instruction writes is address-pinned. The caller then has no
+/// freedom in what it passes, so needing no signature is a design choice (permissionless rent
+/// reclamation, cranks) rather than a missing authorization check.
+fn all_writes_pinned(st: &AccountsStruct) -> bool {
+    let mut any = false;
+    for a in st.accounts.iter().filter(|a| a.is_mut) {
+        any = true;
+        if !is_pinned(a) {
+            return false;
+        }
+    }
+    any
+}
+
+/// True when some account in the struct signs AND its identity is pinned against program state
+/// (`has_one = admin` on a state account, or `constraint = admin.key() == state.admin`).
+/// Reaching the instruction then requires the program's own authority, so an outsider cannot
+/// substitute accounts at all, and a mismatch is the authority's own mistake rather than an
+/// attack. shortcut: does not check that the pinned field really holds an authority, upgrade
+/// when a repo pins a signer to an unprivileged field.
+fn struct_is_authority_gated(st: &AccountsStruct) -> bool {
+    let signers: Vec<&str> = st
+        .accounts
+        .iter()
+        .filter(|a| a.is_signer_type || a.constraints.iter().any(|c| c.key == "signer"))
+        .map(|a| a.name.as_str())
+        .collect();
+    if signers.is_empty() {
+        return false;
+    }
+    st.accounts
+        .iter()
+        .flat_map(|a| a.constraints.iter())
+        .any(|c| {
+            matches!(c.key.as_str(), "has_one" | "constraint")
+                && signers.iter().any(|sg| mentions_word(&c.raw, sg))
+        })
+}
+
+/// True when this account carries a `constraint` that names another account of the struct.
+/// `constraint = is_stats_for_user(&user, &user_stats)?` validates the pair inside a helper we
+/// cannot read, so claiming the relationship is unvalidated would be a guess.
+fn has_opaque_pair_constraint(st: &AccountsStruct, e: &AccountEntry) -> bool {
+    e.constraints.iter().filter(|c| c.key == "constraint").any(|c| {
+        st.accounts
+            .iter()
+            .any(|a| a.name != e.name && mentions_word(&c.raw, &a.name))
+    })
+}
+
+/// True when the sibling account named `field` is a PDA derived from `owner` — the relationship
+/// is enforced structurally, just from the other side.
+fn sibling_derived_from(st: &AccountsStruct, field: &str, owner: &str) -> bool {
+    st.accounts
+        .iter()
+        .filter(|a| a.name == field)
+        .filter_map(|a| value_of(a, "seeds"))
+        .any(|sd| mentions_word(&sd, owner))
+}
+
+/// `zero` requires a freshly zeroed account, so like `init` there is nothing to relate it to yet.
+fn is_fresh(e: &AccountEntry) -> bool {
+    e.is_init || has(e, "zero")
+}
+
 fn is_unchecked(kind: &str) -> bool {
     matches!(kind, "AccountInfo" | "UncheckedAccount")
 }
@@ -745,6 +989,36 @@ impl<'a> SourceCache<'a> {
         let start = line.saturating_sub(before + 1);
         let end = line.min(lines.len());
         lines[start..end].join("\n")
+    }
+
+    /// True when the field carries a `/// CHECK:` comment. Anchor refuses to compile an
+    /// unchecked account without one, so it is the author stating the account is validated
+    /// elsewhere. The claim cannot be verified here, but a documented decision is not an
+    /// oversight and must not be reported as confirmed.
+    fn has_check_doc(&self, file: &str, line: usize) -> bool {
+        let Some(lines) = self.read(file) else { return false };
+        if line == 0 || line > lines.len() {
+            return false;
+        }
+        let mut i = line - 1;
+        while i > 0 {
+            i -= 1;
+            let l = lines[i].trim();
+            if l.is_empty() || l.ends_with('{') {
+                break;
+            }
+            if l.starts_with("//") {
+                if l.to_ascii_uppercase().contains("CHECK") {
+                    return true;
+                }
+                continue;
+            }
+            // The previous field's own declaration closes this field's comment window.
+            if l.starts_with("pub ") || (l.ends_with(',') && l.contains(':') && !l.contains('=')) {
+                break;
+            }
+        }
+        false
     }
 
     /// An account field plus the `#[account(...)]` attribute above it, however many lines it spans.

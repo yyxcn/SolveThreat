@@ -51,7 +51,8 @@ fn items(out: &mut Out, items: &[Item], module_path: &str) {
                             sig: f.sig.clone(),
                             block: Box::new(f.block.clone()),
                         };
-                        let func = function(out, &as_fn, module_path, None);
+                        let mut func = function(out, &as_fn, module_path, None);
+                        func.impl_type = impl_self_name(&i.self_ty);
                         out.analysis.functions.push(func);
                     }
                 }
@@ -185,6 +186,7 @@ fn function(out: &Out, f: &ItemFn, module_path: &str, program: Option<String>) -
         line: f.sig.ident.span().start().line,
         end_line: f.block.span().end().line,
         module_path: module_path.to_string(),
+        impl_type: None,
         is_instruction: program.is_some(),
         program,
         ctx_type,
@@ -324,7 +326,18 @@ fn constraints_of(a: &Attribute) -> Vec<Constraint> {
             match eq {
                 Some(i) => Constraint {
                     key: TokenStream::from_iter(seg[..i].to_vec()).to_string().replace(' ', ""),
-                    value: Some(TokenStream::from_iter(seg[i + 1..].to_vec()).to_string()),
+                    // `has_one = multisig @ MultisigError::X` attaches a custom error. The error is
+                    // not part of the value, and leaving it in made every `has_one` comparison fail.
+                    value: Some(
+                        TokenStream::from_iter(
+                            seg[i + 1..]
+                                .iter()
+                                .take_while(|t| !matches!(t, TokenTree::Punct(p) if p.as_char() == '@'))
+                                .cloned()
+                                .collect::<Vec<_>>(),
+                        )
+                        .to_string(),
+                    ),
                     raw,
                 },
                 None => Constraint {
@@ -335,6 +348,14 @@ fn constraints_of(a: &Attribute) -> Vec<Constraint> {
             }
         })
         .collect()
+}
+
+/// `MultisigConfig<'info>` is the struct `MultisigConfig`; generics are noise here.
+fn impl_self_name(t: &Type) -> Option<String> {
+    match t {
+        Type::Path(p) => p.path.segments.last().map(|s| s.ident.to_string()),
+        _ => None,
+    }
 }
 
 fn first_str_lit(ts: TokenStream) -> Option<String> {

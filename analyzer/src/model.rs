@@ -108,6 +108,10 @@ pub struct Function {
     pub line: usize,
     pub end_line: usize,
     pub module_path: String,
+    /// The struct an `impl` block belongs to. Anchor validates with
+    /// `#[access_control(ctx.accounts.validate())]`, so the check lives in `impl <Accounts>` and
+    /// not in the handler; without this the rules cannot find it.
+    pub impl_type: Option<String>,
     pub is_instruction: bool,
     pub program: Option<String>,
     pub ctx_type: Option<String>,

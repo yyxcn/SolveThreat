@@ -90,6 +90,7 @@ class Function(BaseModel):
     line: int
     end_line: int
     module_path: str = ""
+    impl_type: str | None = None
     is_instruction: bool = False
     program: str | None = None
     ctx_type: str | None = None
