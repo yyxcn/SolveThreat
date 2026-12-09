@@ -17,3 +17,7 @@ work/
 *.pdf
 *.swp
 *.swo
+
+# macOS / Office 임시파일
+.DS_Store
+~$*
