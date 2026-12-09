@@ -19,10 +19,21 @@ git clone <this repo> && cd Solana-Busan
 
 Open <http://localhost:3000>, click the **vault-vulnerable** sample, press **Analyze**.
 
-With Docker:
+With Docker — this is the deployment path, verified end to end (clone, analysis, Claude
+workflow and PDF all run inside the containers):
 
 ```bash
+cp .env.example .env        # set TF_AI_PROVIDER=claude and ANTHROPIC_API_KEY for the AI layer
 docker compose up --build   # web :3000, api :8000
+```
+
+On a host other than localhost, set these in `.env` before building — compose reads them, so
+no file in the repository needs editing:
+
+```bash
+NEXT_PUBLIC_API=https://api.example.com   # baked into the frontend at BUILD time
+TF_CORS_ORIGINS=https://app.example.com
+TF_AI_DAILY_LIMIT=50
 ```
 
 ## What it finds

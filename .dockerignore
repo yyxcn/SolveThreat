@@ -7,3 +7,5 @@
 work
 graphify-out
 *.pdf
+.env
+.env.*

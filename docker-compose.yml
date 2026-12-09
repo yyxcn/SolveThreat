@@ -4,7 +4,7 @@ services:
     ports: ["8000:8000"]
     environment:
       # Add the deployed frontend origin here before going public.
-      TF_CORS_ORIGINS: "http://localhost:3000"
+      TF_CORS_ORIGINS: "${TF_CORS_ORIGINS:-http://localhost:3000}"
       TF_MAX_CONCURRENT: "2"
       # "mock" needs no key. Set TF_AI_PROVIDER=claude to use the Claude workflow.
       TF_AI_PROVIDER: "${TF_AI_PROVIDER:-mock}"
@@ -16,14 +16,17 @@ services:
       TF_AI_DAILY_LIMIT: "${TF_AI_DAILY_LIMIT:-50}"
     volumes:
       - solvethreat-data:/data
+    restart: unless-stopped
 
   web:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API: "http://localhost:8000"
+        NEXT_PUBLIC_API: "${NEXT_PUBLIC_API:-http://localhost:8000}"
     ports: ["3000:3000"]
-    depends_on: [api]
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
 
 volumes:
   solvethreat-data:

@@ -1,0 +1,8 @@
+# 빌드 컨텍스트가 ./frontend라 루트 .dockerignore가 적용되지 않는다. 여기 따로 둔다.
+node_modules
+.next
+.git
+Dockerfile
+.dockerignore
+README.md
+AGENTS.md

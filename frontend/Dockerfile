@@ -1,7 +1,8 @@
 FROM node:22-slim AS deps
 WORKDIR /app
 RUN corepack enable
-COPY package.json pnpm-lock.yaml ./
+# pnpm-workspace.yaml은 allowBuilds를 담고 있어서 없으면 설치 결과가 달라진다.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 FROM node:22-slim AS build
