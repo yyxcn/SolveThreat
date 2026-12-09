@@ -101,7 +101,8 @@ Solana-Busan/
 | 보고서 | Jinja2 → WeasyPrint | |
 | 그래프 분석 | NetworkX | 공격 경로 탐색이 필요한 Phase 5에 도입. 그 전엔 미사용 |
 
-도입하지 않은 것: Semgrep(Rust 매크로를 구조적으로 못 읽는다. `syn` AST가 더 정확).
+도입하지 않은 것: Semgrep(Rust 매크로를 구조적으로 못 읽는다. `syn` AST가 더 정확),
+Auditware/radar(템플릿 36종이지만 감사받은 레포에서 15건 대 우리 0건. `docs/tool-evaluation.md` 실측).
 Docker는 `docker compose up --build` 한 줄로 전 경로(clone·분석·AI·PDF) 검증 완료.
 
 ## Build & Test Commands
@@ -188,6 +189,7 @@ finding:<RULE_ID>-<nnn>      Finding
 - `docs/graph-schema.md` — Node/Edge 타입, ID 규칙, 렌더링 규칙
 - `docs/security-rules.md` — 보안 룰 5종 정의, 탐지 조건, **오탐 방지 조건**
 - `docs/roadmap.md` — Phase별 진행 상황과 남은 작업
+- `docs/tool-evaluation.md` — 기존 도구(sec3 / Trident / radar) 실측 평가와 자체 룰을 쓰는 이유
 
 ---
 
