@@ -1,0 +1,777 @@
+//! Security rule engine. Spec: docs/security-rules.md
+//!
+//! Each rule pairs a detection condition with a suppression condition for whatever Anchor
+//! already guarantees. A missing pattern is never, on its own, a finding (CLAUDE.md rule 3).
+use crate::model::*;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+const CRITICAL: &str = "critical";
+const HIGH: &str = "high";
+const MEDIUM: &str = "medium";
+const CONFIRMED: &str = "confirmed";
+const NEEDS_REVIEW: &str = "needs_review";
+
+/// Account names that are authorities by convention. `*_signer` is excluded on purpose:
+/// in Anchor it almost always names a PDA used as a CPI authority, not a wallet.
+const AUTHORITY_WORDS: [&str; 6] = ["authority", "admin", "owner", "creator", "manager", "governance"];
+
+/// Anchor validates these itself, or they are not subjects of ownership at all.
+const OWNER_CHECKED_KINDS: [&str; 8] = [
+    "Account", "InterfaceAccount", "AccountLoader", "Program", "Sysvar", "Interface",
+    "SystemAccount", "Signer",
+];
+
+/// Well-known accounts that carry no caller authority.
+const INFRA_NAMES: [&str; 9] = [
+    "system_program", "token_program", "token_2022_program", "associated_token_program",
+    "rent", "clock", "instructions", "sysvar", "event_authority",
+];
+
+/// Constraints that pin an account's identity, making an owner check redundant.
+const IDENTITY_CONSTRAINTS: [&str; 3] = ["owner", "address", "constraint"];
+
+/// Constraint families where Anchor derives the address itself (ATAs, mints, token accounts).
+/// An account pinned this way is already address-validated — `seeds` would be redundant.
+const DERIVED_PREFIXES: [&str; 4] = ["associated_token::", "token::", "mint::", "extensions::"];
+
+pub fn run(analysis: &mut Analysis, root: &Path) {
+    let src = SourceCache::new(root);
+    let ctx = Ctx::build(analysis);
+    let mut out: Vec<Finding> = Vec::new();
+
+    for st in &analysis.accounts_structs {
+        tf001_no_signer(&ctx, &src, st, &mut out);
+        for e in &st.accounts {
+            tf001_authority_not_signer(&ctx, &src, st, e, &mut out);
+            tf002_missing_owner(&ctx, &src, st, e, &mut out);
+            tf003_pda_validation(&ctx, &src, st, e, &mut out);
+            tf004_relationship(&ctx, &src, st, e, &mut out);
+        }
+    }
+    for f in &analysis.functions {
+        tf005_arbitrary_cpi(&ctx, &src, f, &mut out);
+    }
+
+    // Severity order first so the report and the UI lead with what matters.
+    out.sort_by_key(|f| (sev_rank(f.severity), f.file.clone(), f.line));
+    for (i, f) in out.iter_mut().enumerate() {
+        f.id = format!("finding:{}-{:03}", f.rule_id, i + 1);
+    }
+    analysis.findings = out;
+}
+
+fn sev_rank(s: &str) -> u8 {
+    match s {
+        "critical" => 0,
+        "high" => 1,
+        "medium" => 2,
+        "low" => 3,
+        _ => 4,
+    }
+}
+
+// ---------------------------------------------------------------- context
+
+/// Every lookup is keyed by (crate, name). A monorepo of Solana examples has dozens of structs
+/// called `Withdraw` and dozens of state types called `Vault`; keying by bare name cross-wires
+/// unrelated programs and attributes findings to the wrong code.
+type Key<'a> = (&'a str, &'a str);
+
+struct Ctx<'a> {
+    crates: &'a [CrateInfo],
+    /// Accounts-struct -> the instructions that take it as their Context.
+    instructions: HashMap<Key<'a>, Vec<&'a Function>>,
+    /// State struct -> the file it is declared in, and its Pubkey fields. The file matters:
+    /// state often lives in `state.rs` while the accounts struct is in `lib.rs`, and the node
+    /// id must point at the declaration or the graph link breaks.
+    pubkey_fields: HashMap<Key<'a>, (&'a str, Vec<&'a str>)>,
+    /// State type -> an accounts struct that *does* derive it as a PDA. The strongest PDA evidence.
+    pda_types: HashMap<Key<'a>, (&'a str, String)>,
+    structs: HashMap<Key<'a>, &'a AccountsStruct>,
+    /// State types declared in each crate. SPL types like `Mint`/`TokenAccount` are not here,
+    /// so PDA reasoning never fires on accounts the program does not itself define.
+    state_types: HashSet<Key<'a>>,
+    program: Option<&'a str>,
+}
+
+impl<'a> Ctx<'a> {
+    fn build(a: &'a Analysis) -> Self {
+        let crates = a.crates.as_slice();
+        let ckey = |file: &str| -> &'a str { crate_of(crates, file) };
+
+        let mut instructions: HashMap<Key, Vec<&Function>> = HashMap::new();
+        for f in &a.functions {
+            if let (true, Some(ctx_ty)) = (f.is_instruction, f.ctx_type.as_deref()) {
+                instructions.entry((ckey(&f.file), ctx_ty)).or_default().push(f);
+            }
+        }
+        let pubkey_fields = a
+            .state_accounts
+            .iter()
+            .map(|s| {
+                let fields = s
+                    .fields
+                    .iter()
+                    .filter(|f| f.ty.contains("Pubkey"))
+                    .map(|f| f.name.as_str())
+                    .collect();
+                ((ckey(&s.file), s.name.as_str()), (s.file.as_str(), fields))
+            })
+            .collect();
+
+        let state_types: HashSet<Key> = a
+            .state_accounts
+            .iter()
+            .map(|s| (ckey(&s.file), s.name.as_str()))
+            .collect();
+
+        let mut pda_types: HashMap<Key, (&str, String)> = HashMap::new();
+        for st in &a.accounts_structs {
+            for e in &st.accounts {
+                let Some(inner) = e.inner_ty.as_deref() else { continue };
+                let k = (ckey(&st.file), inner);
+                if !state_types.contains(&k) {
+                    continue;
+                }
+                if let Some(seeds) = value_of(e, "seeds") {
+                    pda_types.entry(k).or_insert((st.name.as_str(), seeds));
+                }
+            }
+        }
+        Ctx {
+            crates,
+            instructions,
+            pubkey_fields,
+            pda_types,
+            state_types,
+            structs: a
+                .accounts_structs
+                .iter()
+                .map(|s| ((ckey(&s.file), s.name.as_str()), s))
+                .collect(),
+            program: a.programs.first().map(|p| p.name.as_str()),
+        }
+    }
+
+    fn key(&self, file: &'a str, name: &'a str) -> Key<'a> {
+        (crate_of(self.crates, file), name)
+    }
+
+    fn accounts_struct(&self, file: &str, name: &str) -> Option<&'a AccountsStruct> {
+        self.structs.get(&(crate_of(self.crates, file), name)).copied()
+    }
+
+    fn ix_for(&self, file: &str, struct_name: &str) -> Option<&'a Function> {
+        self.instructions
+            .get(&(crate_of(self.crates, file), struct_name))
+            .and_then(|v| v.first())
+            .copied()
+    }
+}
+
+/// The crate a repo-relative file belongs to: the longest `src/` prefix that matches.
+fn crate_of<'a>(crates: &'a [CrateInfo], file: &str) -> &'a str {
+    crates
+        .iter()
+        .filter(|c| file.starts_with(c.src_dir.as_str()))
+        .max_by_key(|c| c.src_dir.len())
+        .map(|c| c.src_dir.as_str())
+        .unwrap_or("")
+}
+
+// ---------------------------------------------------------------- rules
+
+/// TF-001a — reported once per instruction. An account context where *nothing* signs is a
+/// structural fact, far stronger than any per-field name heuristic, so it is anchored at the
+/// struct rather than at an arbitrary field inside it.
+fn tf001_no_signer(ctx: &Ctx, src: &SourceCache, st: &AccountsStruct, out: &mut Vec<Finding>) {
+    if st.accounts.iter().any(|a| a.is_signer_type || has(a, "signer")) {
+        return;
+    }
+    // A read-only instruction that signs nothing is not by itself a privilege problem.
+    let ix = ctx.ix_for(&st.file, &st.name);
+    let mutates = st.accounts.iter().any(|a| a.is_mut);
+    let does_cpi = ix.map(|f| f.calls.iter().any(|c| c.is_cpi)).unwrap_or(false);
+    if !mutates && !does_cpi {
+        return;
+    }
+    // Suppression: the body may verify a signature by hand.
+    if let Some(f) = ix {
+        if f.macros.iter().any(|m| m.raw.contains("is_signer")) {
+            return;
+        }
+        // Interface entry points (SPL Transfer Hook, Anchor fallback) are called by another
+        // program, so no signer can exist by construction.
+        if matches!(f.name.as_str(), "transfer_hook" | "fallback") {
+            return;
+        }
+    }
+    let authorities: Vec<&str> = st
+        .accounts
+        .iter()
+        .filter(|a| is_authority_name(&a.name) && !is_infra(&a.name))
+        .map(|a| a.name.as_str())
+        .collect();
+
+    out.push(Finding {
+        id: String::new(),
+        rule_id: "TF-001".into(),
+        title: "Instruction requires no signature".into(),
+        severity: HIGH,
+        confidence: CONFIRMED,
+        origin: "static",
+        file: st.file.clone(),
+        line: st.line,
+        function: ix.map(|f| f.name.clone()),
+        account: Some(st.name.clone()),
+        code_evidence: src.lines(&st.file, st.line, 1),
+        description: format!(
+            "No account in `{}` is a `Signer<'info>` or carries `#[account(signer)]`, and the body              performs no `is_signer` check, yet the instruction {}.{}",
+            st.name,
+            match (mutates, does_cpi) {
+                (true, true) => "mutates accounts and performs a CPI",
+                (true, false) => "mutates accounts",
+                _ => "performs a CPI",
+            },
+            if authorities.is_empty() {
+                String::new()
+            } else {
+                format!(" Authority-named accounts present: {}.", authorities.join(", "))
+            }
+        ),
+        impact: "Any address can invoke this instruction. Nothing proves the caller controls the                  accounts it acts on, so privileged state changes and transfers are unauthenticated."
+            .into(),
+        recommendation: "Add the account that must authorize this instruction as `Signer<'info>`,                          and tie it to the stored authority with `has_one` or a `constraint`."
+            .into(),
+        detection_method: "ast_rule:tf001_context_has_no_signer".into(),
+        node_ids: ix_id(ctx, ix).into_iter().collect(),
+        cwe: Some("CWE-306"),
+    });
+}
+
+/// TF-001b — a signature exists, but an authority-named account is not the one providing it.
+/// Reported for review only: in Anchor this pattern is usually a PDA used as a CPI authority.
+fn tf001_authority_not_signer(
+    ctx: &Ctx,
+    src: &SourceCache,
+    st: &AccountsStruct,
+    e: &AccountEntry,
+    out: &mut Vec<Finding>,
+) {
+    if !is_unchecked(&e.kind) || !is_authority_name(&e.name) || is_infra(&e.name) {
+        return;
+    }
+    if e.is_signer_type || has(e, "signer") {
+        return;
+    }
+    // `seeds` means the program derives this address itself — it is a PDA authority, not a caller.
+    if has(e, "seeds") || is_address_derived(e) {
+        return;
+    }
+    // Handled by TF-001a, which states the problem more precisely.
+    if !st.accounts.iter().any(|a| a.is_signer_type || has(a, "signer")) {
+        return;
+    }
+    let ix = ctx.ix_for(&st.file, &st.name);
+    if let Some(f) = ix {
+        if body_mentions(f, &["is_signer"], &e.name) {
+            return;
+        }
+    }
+
+    out.push(Finding {
+        id: String::new(),
+        rule_id: "TF-001".into(),
+        title: "Authority account does not sign".into(),
+        severity: MEDIUM,
+        confidence: NEEDS_REVIEW,
+        origin: "static",
+        file: st.file.clone(),
+        line: e.line,
+        function: ix.map(|f| f.name.clone()),
+        account: Some(format!("{}.{}", st.name, e.name)),
+        code_evidence: src.field(&st.file, e.line),
+        description: format!(
+            "`{}.{}` is named as an authority but is declared `{}`, so it does not sign. Another              account in this context does sign, so this may be a program-derived authority used for              a CPI rather than a caller authority — confirm which.",
+            st.name, e.name, e.kind
+        ),
+        impact: "If this is meant to be a caller authority, any address can be supplied for it. If                  it is a PDA authority, add the derivation so that intent is enforced."
+            .into(),
+        recommendation: format!(
+            "Either declare `{}` as `Signer<'info>`, or add the `seeds`/`bump` that derive it.",
+            e.name
+        ),
+        detection_method: "ast_rule:tf001_authority_not_signer".into(),
+        node_ids: vec![
+            acct_id(&st.file, &st.name, &e.name),
+            auth_id(&st.file, &st.name, &e.name),
+        ]
+        .into_iter()
+        .chain(ix_id(ctx, ix))
+        .collect(),
+        cwe: Some("CWE-306"),
+    });
+}
+
+fn tf002_missing_owner(
+    ctx: &Ctx,
+    src: &SourceCache,
+    st: &AccountsStruct,
+    e: &AccountEntry,
+    out: &mut Vec<Finding>,
+) {
+    if !is_unchecked(&e.kind) || is_infra(&e.name) {
+        return;
+    }
+    // Suppression: Anchor's typed wrappers verify the owning program and the discriminator.
+    if OWNER_CHECKED_KINDS.contains(&e.kind.as_str()) {
+        return;
+    }
+    if IDENTITY_CONSTRAINTS.iter().any(|k| has(e, k)) {
+        return;
+    }
+    // `seeds` pins the address by derivation, and `init` means this program creates the account
+    // and therefore owns it. Either way an owner check adds nothing.
+    if has(e, "seeds") || e.is_init || is_address_derived(e) {
+        return;
+    }
+    let ix = ctx.ix_for(&st.file, &st.name);
+    if let Some(f) = ix {
+        if body_mentions(f, &["owner", "require_keys_eq"], &e.name) {
+            return;
+        }
+    }
+    // Only report accounts the instruction actually touches. `account_reads` tracks
+    // `ctx.accounts.X` access, which is not exhaustive, so an untouched account is reported as
+    // nothing rather than as a low-confidence finding.
+    let used = ix.map(|f| f.account_reads.iter().any(|r| r == &e.name)).unwrap_or(false);
+    if !used {
+        return;
+    }
+    let (severity, confidence) = (HIGH, CONFIRMED);
+
+    out.push(Finding {
+        id: String::new(),
+        rule_id: "TF-002".into(),
+        title: "Missing owner check on unchecked account".into(),
+        severity,
+        confidence,
+        origin: "static",
+        file: st.file.clone(),
+        line: e.line,
+        function: ix.map(|f| f.name.clone()),
+        account: Some(format!("{}.{}", st.name, e.name)),
+        code_evidence: src.field(&st.file, e.line),
+        description: format!(
+            "`{}.{}` is a `{}`, so Anchor performs no owner or discriminator validation, and the \
+             instruction declares no `owner`/`address`/`constraint` to pin its identity. {}",
+            st.name, e.name, e.kind,
+            if used {
+                "The instruction reads or writes this account."
+            } else {
+                "The instruction does not appear to touch this account; confirm whether it is needed."
+            }
+        ),
+        impact: "A caller can substitute an account owned by a different program, or a forged \
+                 account with attacker-controlled contents, and the instruction will act on it."
+            .into(),
+        recommendation: format!(
+            "Use the typed wrapper `Account<'info, T>` so Anchor verifies the owner and discriminator, \
+             or pin it explicitly with `#[account(owner = <program>)]` / `#[account(address = <pubkey>)]` on `{}`.",
+            e.name
+        ),
+        detection_method: "ast_rule:tf002_unchecked_account_no_owner".into(),
+        node_ids: vec![acct_id(&st.file, &st.name, &e.name)]
+            .into_iter()
+            .chain(ix_id(ctx, ix))
+            .collect(),
+        cwe: Some("CWE-284"),
+    });
+}
+
+fn tf003_pda_validation(
+    ctx: &Ctx,
+    src: &SourceCache,
+    st: &AccountsStruct,
+    e: &AccountEntry,
+    out: &mut Vec<Finding>,
+) {
+    let Some(inner) = e.inner_ty.as_deref() else { return };
+    // Only reason about state this program declares. An SPL `Mint` or `TokenAccount` is not a
+    // PDA of this program, and treating it as one produced the bulk of the early false positives.
+    if !ctx.state_types.contains(&ctx.key(&st.file, inner)) {
+        return;
+    }
+    // Anchor derives ATAs and token accounts from their own constraint families.
+    if is_address_derived(e) {
+        return;
+    }
+    let ix = ctx.ix_for(&st.file, &st.name);
+
+    // Case A: seeds present but no bump — the address is not canonically derived.
+    if has(e, "seeds") && !has(e, "bump") {
+        out.push(Finding {
+            id: String::new(),
+            rule_id: "TF-003".into(),
+            title: "PDA derived without bump constraint".into(),
+            severity: HIGH,
+            confidence: CONFIRMED,
+            origin: "static",
+            file: st.file.clone(),
+            line: e.line,
+            function: ix.map(|f| f.name.clone()),
+            account: Some(format!("{}.{}", st.name, e.name)),
+            code_evidence: src.field(&st.file, e.line),
+            description: format!(
+                "`{}.{}` declares `seeds` but no `bump`, so Anchor cannot verify the address is the \
+                 canonical PDA for those seeds.",
+                st.name, e.name
+            ),
+            impact: "A non-canonical bump yields a different valid address for the same seeds, \
+                     letting an attacker create a shadow account that passes seed validation."
+                .into(),
+            recommendation: "Add `bump` (on creation) or `bump = <stored_bump>` (on later use) to the \
+                             `#[account(...)]` attribute."
+                .into(),
+            detection_method: "ast_rule:tf003_seeds_without_bump".into(),
+            node_ids: vec![pda_id(&st.file, &st.name, &e.name)]
+                .into_iter()
+                .chain(ix_id(ctx, ix))
+                .collect(),
+            cwe: Some("CWE-345"),
+        });
+        return;
+    }
+    if has(e, "seeds") {
+        return;
+    }
+    // Case B: the same state type IS derived as a PDA elsewhere in this program, but not here.
+    // An in-program inconsistency is much stronger evidence than a name heuristic, so we only
+    // report that, never "this looks like it should be a PDA".
+    let Some((other_struct, other_seeds)) = ctx.pda_types.get(&ctx.key(&st.file, inner)) else { return };
+    if *other_struct == st.name.as_str() {
+        return;
+    }
+    // Suppression: a fresh account cannot be related to anything yet; and an explicit identity
+    // constraint or a manual find_program_address check does the same job as `seeds`.
+    if e.is_init || IDENTITY_CONSTRAINTS.iter().any(|k| has(e, k)) {
+        return;
+    }
+    if let Some(f) = ix {
+        if body_mentions(f, &["find_program_address", "create_program_address", "require_keys_eq"], &e.name) {
+            return;
+        }
+    }
+
+    out.push(Finding {
+        id: String::new(),
+        rule_id: "TF-003".into(),
+        title: "PDA validation missing (seeds constraint absent)".into(),
+        severity: CRITICAL,
+        confidence: CONFIRMED,
+        origin: "static",
+        file: st.file.clone(),
+        line: e.line,
+        function: ix.map(|f| f.name.clone()),
+        account: Some(format!("{}.{}", st.name, e.name)),
+        code_evidence: src.field(&st.file, e.line),
+        description: format!(
+            "`{}.{}` holds state type `{}` without any `seeds` constraint, while `{}` in the same \
+             program derives the same type as a PDA with `seeds = {}`. The address is therefore \
+             caller-supplied here and program-derived there.",
+            st.name, e.name, inner, other_struct, compact(other_seeds)
+        ),
+        impact: "A caller can pass any account of this type — including one they created and fully \
+                 control — so every authority field inside it is attacker-chosen."
+            .into(),
+        recommendation: format!(
+            "Mirror the derivation used in `{}`: add `seeds = {}` and `bump = <stored_bump>` to `{}`.",
+            other_struct, compact(other_seeds), e.name
+        ),
+        detection_method: "ast_rule:tf003_pda_seeds_inconsistent".into(),
+        node_ids: vec![
+            pda_id(&st.file, &st.name, &e.name),
+            acct_id(&st.file, &st.name, &e.name),
+        ]
+        .into_iter()
+        .chain(ix_id(ctx, ix))
+        .collect(),
+        cwe: Some("CWE-345"),
+    });
+}
+
+fn tf004_relationship(
+    ctx: &Ctx,
+    src: &SourceCache,
+    st: &AccountsStruct,
+    e: &AccountEntry,
+    out: &mut Vec<Finding>,
+) {
+    if e.is_init {
+        return;
+    }
+    let Some(inner) = e.inner_ty.as_deref() else { return };
+    let Some((state_file, fields)) = ctx.pubkey_fields.get(&ctx.key(&st.file, inner)) else {
+        return;
+    };
+    let ix = ctx.ix_for(&st.file, &st.name);
+    let seeds = value_of(e, "seeds").unwrap_or_default();
+
+    for field in fields {
+        // Only a Pubkey field that has a same-named account in this very context is checkable.
+        if !st.accounts.iter().any(|a| a.name == *field) {
+            continue;
+        }
+        if has_value(e, "has_one", field) {
+            continue;
+        }
+        // `constraint = vault.authority == authority.key()` does the job by hand.
+        if e.constraints.iter().any(|c| c.key == "constraint" && c.raw.contains(field)) {
+            continue;
+        }
+        // PDA derivation over that key enforces the relationship structurally.
+        if seeds.contains(field) {
+            continue;
+        }
+        if let Some(f) = ix {
+            if body_mentions(f, &["require_keys_eq", "require_eq", "require"], field) {
+                continue;
+            }
+        }
+
+        out.push(Finding {
+            id: String::new(),
+            rule_id: "TF-004".into(),
+            title: "Account relationship not validated".into(),
+            severity: HIGH,
+            confidence: CONFIRMED,
+            origin: "static",
+            file: st.file.clone(),
+            line: e.line,
+            function: ix.map(|f| f.name.clone()),
+            account: Some(format!("{}.{}", st.name, e.name)),
+            code_evidence: src.field(&st.file, e.line),
+            description: format!(
+                "`{inner}` stores `{field}: Pubkey`, and `{s}` also takes an account named `{field}`, \
+                 but nothing ties them together: `{}.{}` has no `has_one = {field}`, no `constraint` \
+                 referencing it, and no seed derived from it.",
+                st.name, e.name, inner = inner, field = field, s = st.name
+            ),
+            impact: format!(
+                "The `{field}` account passed in need not be the one recorded in `{inner}`, so an \
+                 unrelated account can act with the privileges of the recorded {field}."
+            ),
+            recommendation: format!("Add `has_one = {field}` to the `#[account(...)]` attribute on `{}`.", e.name),
+            detection_method: "ast_rule:tf004_missing_has_one".into(),
+            node_ids: vec![
+                acct_id(&st.file, &st.name, &e.name),
+                acct_id(&st.file, &st.name, field),
+                state_id(state_file, inner),
+            ]
+            .into_iter()
+            .chain(ix_id(ctx, ix))
+            .collect(),
+            cwe: Some("CWE-863"),
+        });
+    }
+}
+
+fn tf005_arbitrary_cpi(ctx: &Ctx, src: &SourceCache, f: &Function, out: &mut Vec<Finding>) {
+    if !f.is_instruction {
+        return;
+    }
+    let Some(cpi) = f.calls.iter().find(|c| c.is_cpi) else { return };
+    let Some(ctx_ty) = f.ctx_type.as_deref() else { return };
+    cpi_from_struct(ctx, src, f, ctx_ty, cpi, out);
+}
+
+/// Flags a CPI whose target program account is unchecked.
+fn cpi_from_struct(
+    ctx: &Ctx,
+    src: &SourceCache,
+    f: &Function,
+    ctx_ty: &str,
+    cpi: &Call,
+    out: &mut Vec<Finding>,
+) {
+    let Some(st) = ctx.accounts_struct(&f.file, ctx_ty) else { return };
+    for e in &st.accounts {
+        let looks_like_program = e.name.contains("program") || e.inner_ty.is_none() && e.name.contains("target");
+        if !looks_like_program || !is_unchecked(&e.kind) {
+            continue;
+        }
+        // Suppression: `Program<'info, T>` and `address =` both pin the program id.
+        if has(e, "address") || body_mentions(f, &["require_keys_eq", "require"], &e.name) {
+            continue;
+        }
+        out.push(Finding {
+            id: String::new(),
+            rule_id: "TF-005".into(),
+            title: "Arbitrary CPI: target program not validated".into(),
+            severity: CRITICAL,
+            confidence: CONFIRMED,
+            origin: "static",
+            file: f.file.clone(),
+            line: cpi.line,
+            function: Some(f.name.clone()),
+            account: Some(format!("{}.{}", st.name, e.name)),
+            code_evidence: src.lines(&f.file, cpi.line, 2),
+            description: format!(
+                "`{}` performs a CPI via `{}` while its target program account `{}.{}` is a `{}` with \
+                 no `address` constraint and no key comparison in the body.",
+                f.name, cpi.callee, st.name, e.name, e.kind
+            ),
+            impact: "A caller can point the invocation at a program they wrote. It executes with this \
+                     program's signer seeds and account permissions, allowing full theft of any \
+                     account the instruction passes along."
+                .into(),
+            recommendation: format!(
+                "Type it as `Program<'info, T>`, or add `#[account(address = <expected_program_id>)]` to `{}`.",
+                e.name
+            ),
+            detection_method: "ast_rule:tf005_unchecked_cpi_target".into(),
+            node_ids: vec![
+                cpi_id(&f.file, &f.name, cpi.line),
+                acct_id(&st.file, &st.name, &e.name),
+            ]
+            .into_iter()
+            .chain(ix_id(ctx, Some(f)))
+            .collect(),
+            cwe: Some("CWE-829"),
+        });
+    }
+}
+
+// ---------------------------------------------------------------- helpers
+
+fn has(e: &AccountEntry, key: &str) -> bool {
+    e.constraints.iter().any(|c| c.key == key)
+}
+
+fn value_of(e: &AccountEntry, key: &str) -> Option<String> {
+    e.constraints
+        .iter()
+        .find(|c| c.key == key)
+        .and_then(|c| c.value.clone())
+}
+
+/// A struct may repeat a key (`has_one = maker, has_one = token_mint_a`), so every
+/// occurrence must be checked, not just the first.
+fn has_value(e: &AccountEntry, key: &str, want: &str) -> bool {
+    e.constraints
+        .iter()
+        .filter(|c| c.key == key)
+        .filter_map(|c| c.value.as_deref())
+        .any(|v| v.replace(' ', "") == want)
+}
+
+/// True when Anchor derives or pins the account address through a constraint family.
+fn is_address_derived(e: &AccountEntry) -> bool {
+    e.constraints
+        .iter()
+        .any(|c| DERIVED_PREFIXES.iter().any(|p| c.key.starts_with(p)))
+}
+
+fn is_unchecked(kind: &str) -> bool {
+    matches!(kind, "AccountInfo" | "UncheckedAccount")
+}
+
+fn is_authority_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    AUTHORITY_WORDS.iter().any(|w| n.contains(w))
+}
+
+fn is_infra(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    INFRA_NAMES.iter().any(|w| n == *w || n.ends_with("_program"))
+}
+
+/// True when the function body validates `subject` through one of `needles`
+/// (a `require!`-family macro or a direct call).
+fn body_mentions(f: &Function, needles: &[&str], subject: &str) -> bool {
+    f.macros
+        .iter()
+        .any(|m| m.raw.contains(subject) && needles.iter().any(|n| m.raw.contains(n) || m.name.contains(n)))
+        || f.calls
+            .iter()
+            .any(|c| needles.iter().any(|n| c.callee.contains(n)) && c.callee.contains(subject))
+}
+
+fn compact(s: &str) -> String {
+    s.replace(" . ", ".").replace(" (", "(").replace(" )", ")").replace(" ,", ",")
+}
+
+// Node ids follow docs/graph-schema.md — they are the join key across graph, findings and report.
+fn acct_id(file: &str, st: &str, field: &str) -> String {
+    format!("acct:{file}::{st}.{field}")
+}
+fn pda_id(file: &str, st: &str, field: &str) -> String {
+    format!("pda:{file}::{st}.{field}")
+}
+fn auth_id(file: &str, st: &str, field: &str) -> String {
+    format!("auth:{file}::{st}.{field}")
+}
+fn state_id(file: &str, name: &str) -> String {
+    format!("state:{file}::{name}")
+}
+fn cpi_id(file: &str, func: &str, line: usize) -> String {
+    format!("cpi:{file}::{func}@{line}")
+}
+fn ix_id(ctx: &Ctx, f: Option<&Function>) -> Option<String> {
+    let f = f?;
+    let program = f.program.as_deref().or(ctx.program)?;
+    Some(format!("ix:{program}::{}", f.name))
+}
+
+/// Reads source lines on demand for `code_evidence`. Only findings need them, so there are few reads.
+struct SourceCache<'a> {
+    root: &'a Path,
+}
+
+impl<'a> SourceCache<'a> {
+    fn new(root: &'a Path) -> Self {
+        SourceCache { root }
+    }
+
+    fn read(&self, file: &str) -> Option<Vec<String>> {
+        std::fs::read_to_string(self.root.join(file))
+            .ok()
+            .map(|s| s.lines().map(|l| l.to_string()).collect())
+    }
+
+    fn lines(&self, file: &str, line: usize, before: usize) -> String {
+        let Some(lines) = self.read(file) else { return String::new() };
+        let start = line.saturating_sub(before + 1);
+        let end = line.min(lines.len());
+        lines[start..end].join("\n")
+    }
+
+    /// An account field plus the `#[account(...)]` attribute above it, however many lines it spans.
+    fn field(&self, file: &str, line: usize) -> String {
+        let Some(lines) = self.read(file) else { return String::new() };
+        if line == 0 || line > lines.len() {
+            return String::new();
+        }
+        let idx = line - 1;
+        let mut start = idx;
+        let mut i = idx;
+        while i > 0 && idx - i < 12 {
+            let prev = lines[i - 1].trim();
+            if prev.is_empty()
+                || prev.ends_with('{')
+                || prev.ends_with(';')
+                || prev.starts_with("pub ")
+                || prev.starts_with("///")
+            {
+                break;
+            }
+            i -= 1;
+            start = i;
+            if prev.starts_with("#[") {
+                break;
+            }
+        }
+        lines[start..=idx].join("\n")
+    }
+}

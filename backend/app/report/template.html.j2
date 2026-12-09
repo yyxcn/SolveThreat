@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ r.repo.name }} — Security Audit Report</title>
+<style>
+  @page {
+    size: A4; margin: 18mm 16mm 20mm 16mm;
+    @bottom-left { content: "ThreatForge · {{ r.repo.name }}"; font-size: 7.5pt; color: #94a3b8; }
+    @bottom-right { content: "Page " counter(page) " / " counter(pages); font-size: 7.5pt; color: #94a3b8; }
+  }
+  {% if mock %}
+  @page { @top-center { content: "DEMO / MOCK DATA — NOT A REAL SECURITY AUDIT"; font-size: 8pt; color: #b45309; font-weight: 700; letter-spacing: .08em; } }
+  {% endif %}
+  @page :first { @top-center { content: none } @bottom-left { content: none } @bottom-right { content: none } }
+
+  * { box-sizing: border-box; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 9.5pt; line-height: 1.55; color: #1e293b; margin: 0; }
+  h1 { font-size: 25pt; margin: 0 0 4pt; letter-spacing: -.02em; }
+  h2 { font-size: 13pt; margin: 22pt 0 7pt; padding-bottom: 4pt; border-bottom: 1.5px solid #0f172a; page-break-after: avoid; }
+  h3 { font-size: 10.5pt; margin: 13pt 0 4pt; page-break-after: avoid; }
+  p { margin: 0 0 7pt; }
+  code, pre { font-family: "SF Mono", Menlo, Consolas, monospace; }
+  a { color: #0369a1; text-decoration: none; }
+
+  .cover { height: 232mm; page-break-after: always; padding-top: 72mm; }
+  .brand { font-size: 10pt; letter-spacing: .22em; text-transform: uppercase; color: #0891b2; font-weight: 700; }
+  .sub { font-size: 12pt; color: #475569; margin-top: 2pt; }
+  .cover dl { margin-top: 26pt; font-size: 9pt; }
+  .cover dt { color: #64748b; float: left; width: 34mm; clear: left; }
+  .cover dd { margin: 0 0 3pt 34mm; font-family: "SF Mono", Menlo, monospace; word-break: break-all; }
+
+  .banner { border: 1.5px solid #b45309; background: #fffbeb; color: #92400e; padding: 9pt 11pt; border-radius: 3pt; margin: 14pt 0; font-size: 8.5pt; }
+  .banner strong { display: block; font-size: 10pt; letter-spacing: .06em; margin-bottom: 2pt; }
+
+  table { width: 100%; border-collapse: collapse; margin: 7pt 0 11pt; font-size: 8.5pt; }
+  th { text-align: left; background: #f1f5f9; color: #334155; font-weight: 600; padding: 4.5pt 6pt; border-bottom: 1px solid #cbd5e1; }
+  td { padding: 4.5pt 6pt; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  td.mono, th.mono { font-family: "SF Mono", Menlo, monospace; font-size: 7.8pt; }
+
+  .sev { display: inline-block; padding: 1pt 5pt; border-radius: 2.5pt; font-size: 7pt; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #fff; }
+  .sev-critical { background: #be123c; } .sev-high { background: #ea580c; }
+  .sev-medium  { background: #ca8a04; } .sev-low  { background: #0284c7; }
+  .sev-info    { background: #64748b; }
+
+  .tag { display: inline-block; padding: .8pt 4.5pt; border: 1px solid #cbd5e1; border-radius: 2.5pt; font-size: 7pt; color: #475569; margin-right: 3pt; }
+
+  .finding { border: 1px solid #e2e8f0; border-left: 3px solid #94a3b8; border-radius: 3pt; padding: 9pt 11pt; margin: 9pt 0; page-break-inside: avoid; }
+  .finding.critical { border-left-color: #be123c; } .finding.high { border-left-color: #ea580c; }
+  .finding.medium { border-left-color: #ca8a04; }  .finding.low { border-left-color: #0284c7; }
+  .finding h3 { margin: 0 0 3pt; font-size: 10pt; }
+  .loc { font-family: "SF Mono", Menlo, monospace; font-size: 7.8pt; color: #64748b; margin-bottom: 6pt; word-break: break-all; }
+  .evidence { background: #0f172a; color: #e2e8f0; padding: 7pt 9pt; border-radius: 3pt; font-size: 7.6pt; line-height: 1.45; white-space: pre-wrap; word-break: break-word; margin: 6pt 0; }
+  .lbl { font-size: 7pt; text-transform: uppercase; letter-spacing: .07em; color: #64748b; font-weight: 700; margin-top: 6pt; }
+
+  .cards { display: flex; gap: 7pt; margin: 9pt 0; }
+  .card { flex: 1; border: 1px solid #e2e8f0; border-radius: 3pt; padding: 7pt 9pt; text-align: center; }
+  .card .n { font-size: 17pt; font-weight: 700; line-height: 1.1; }
+  .card .k { font-size: 7pt; text-transform: uppercase; letter-spacing: .07em; color: #64748b; }
+
+  ol.steps { margin: 4pt 0 0 14pt; padding: 0; font-size: 8.5pt; }
+  ol.steps li { margin-bottom: 2pt; font-family: "SF Mono", Menlo, monospace; font-size: 7.8pt; }
+  .muted { color: #64748b; font-size: 8pt; }
+  .page-break { page-break-before: always; }
+</style>
+</head>
+<body>
+
+{%- macro finding_block(f) -%}
+<div class="finding {{ f.severity }}">
+  <h3><span class="sev sev-{{ f.severity }}">{{ f.severity }}</span> {{ f.rule_id }} — {{ f.title }}</h3>
+  <div class="loc">{{ f.file }}:{{ f.line }}{% if f.function %} · instruction <code>{{ f.function }}</code>{% endif %}{% if f.account %} · <code>{{ f.account }}</code>{% endif %}</div>
+  <div class="evidence">{{ f.code_evidence }}</div>
+  <div class="lbl">Description</div><p>{{ f.description }}</p>
+  <div class="lbl">Impact</div><p>{{ f.impact }}</p>
+  <div class="lbl">Recommendation</div><p>{{ f.recommendation }}</p>
+  <p style="margin-top:7pt">
+    <span class="tag">{{ f.id }}</span>
+    <span class="tag">confidence: {{ f.confidence }}</span>
+    {% if f.cwe %}<span class="tag">{{ f.cwe }}</span>{% endif %}
+    <span class="tag">{{ f.detection_method }}</span>
+  </p>
+</div>
+{%- endmacro -%}
+
+<section class="cover">
+  <div>
+    <div class="brand">ThreatForge</div>
+    <h1>Security Audit Report</h1>
+    <div class="sub">{{ r.repo.name }} · Solana / Anchor program assessment</div>
+
+    {% if mock %}
+    <div class="banner">
+      <strong>DEMO / MOCK DATA</strong>
+      Sections 5, 6 and 8 were produced by the <em>mock</em> AI provider, not a language model.
+      Sections 4 and 7 come from real static analysis of the source. This document is a
+      demonstration of the pipeline and is not a professional security audit.
+    </div>
+    {% endif %}
+
+    <dl>
+      <dt>Repository</dt><dd>{{ r.repo.url }}</dd>
+      {% if r.repo.commit %}<dt>Commit</dt><dd>{{ r.repo.commit }}</dd>{% endif %}
+      {% if r.repo.ref %}<dt>Branch</dt><dd>{{ r.repo.ref }}</dd>{% endif %}
+      <dt>Generated</dt><dd>{{ now }}</dd>
+      <dt>Analysis ID</dt><dd>{{ r.analysis_id }}</dd>
+      <dt>Data source</dt><dd>{{ r.data_source }}</dd>
+    </dl>
+  </div>
+</section>
+
+<h2>1. Executive Summary</h2>
+<p>
+  ThreatForge analysed <strong>{{ r.repo.name }}</strong> by parsing the Rust/Anchor source into
+  an abstract syntax tree and applying five Solana-specific validation rules. No code from the
+  repository was executed at any point.
+</p>
+<div class="cards">
+  <div class="card"><div class="n">{{ s.programs }}</div><div class="k">programs</div></div>
+  <div class="card"><div class="n">{{ s.instructions }}</div><div class="k">instructions</div></div>
+  <div class="card"><div class="n">{{ s.accounts }}</div><div class="k">accounts</div></div>
+  <div class="card"><div class="n" style="color:{{ '#be123c' if findings else '#059669' }}">{{ findings|length }}</div><div class="k">findings</div></div>
+</div>
+<p>
+  {% if findings %}
+  The assessment identified <strong>{{ findings|length }} finding(s)</strong>
+  ({% for sev, n in sev_counts %}{{ n }} {{ sev }}{{ ", " if not loop.last }}{% endfor %}).
+  {{ confirmed|length }} are confirmed directly by code evidence; {{ review|length }} require
+  review against the program's intent before being treated as defects.
+  {% else %}
+  No findings were produced. Every instruction carries signer, owner, PDA derivation,
+  account-relationship and CPI-target validation sufficient for the implemented rules.
+  {% endif %}
+</p>
+{% if top %}
+<p>The highest-impact issues are:</p>
+<ul>{% for f in top %}<li><strong>{{ f.rule_id }}</strong> — {{ f.title }} ({{ f.account or f.function }})</li>{% endfor %}</ul>
+{% endif %}
+
+<h2>2. Assessment Scope</h2>
+<table>
+  <tr><th style="width:38mm">Target</th><td class="mono">{{ r.repo.url }}</td></tr>
+  <tr><th>Commit</th><td class="mono">{{ r.repo.commit or "n/a (local sample)" }}</td></tr>
+  <tr><th>Files in checkout</th><td>{{ r.repo.files_analyzed }}</td></tr>
+  <tr><th>Rust functions parsed</th><td>{{ s.functions }}</td></tr>
+  <tr><th>Method</th><td>Static AST analysis (<code>syn</code>), no execution, no build, no deployment</td></tr>
+  <tr><th>Rules applied</th><td>TF-001 signer · TF-002 owner · TF-003 PDA · TF-004 relationship · TF-005 arbitrary CPI</td></tr>
+  <tr><th>Analysis time</th><td>{{ s.duration_ms }} ms</td></tr>
+</table>
+{% if r.repo.files_excluded %}
+<h3>Excluded from analysis</h3>
+<p class="muted">These files matched the sensitive-file policy and were removed before analysis. Their contents were never read and never sent to any AI provider.</p>
+<table><tr><th>Path</th></tr>{% for f in r.repo.files_excluded[:25] %}<tr><td class="mono">{{ f }}</td></tr>{% endfor %}</table>
+{% endif %}
+<h3>Out of scope</h3>
+<p class="muted">
+  Runtime behaviour, economic and oracle design, client/SDK code, deployment keys and upgrade
+  authority configuration, and any defect expressible only at execution time. The five rules
+  applied here do not cover arithmetic overflow, account closing/reinitialisation, or rent
+  handling.
+</p>
+
+<h2>3. System Architecture</h2>
+{% if architecture %}<p>{{ architecture }}</p>{% endif %}
+{% for p in r.programs %}
+<h3>{{ p.name }}</h3>
+<p class="muted mono">{{ p.program_id or "program id not declared" }}</p>
+<table>
+  <tr><th style="width:52mm">Instruction</th><th>Account context</th><th class="mono">Findings</th></tr>
+  {% for ix in p.instructions %}
+  <tr>
+    <td class="mono">{{ ix }}</td>
+    <td class="mono">{{ ctx_of(ix) or "—" }}</td>
+    <td class="mono">{{ findings_for_ix(ix)|length or "—" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endfor %}
+
+<h2>4. Asset Identification</h2>
+<p>Accounts the programs read or write, grouped by the role the analyzer inferred from their Anchor type and constraints. Assets marked <em>at risk</em> are referenced by at least one finding.</p>
+<table>
+  <tr><th style="width:30mm">Context</th><th style="width:30mm">Asset</th><th style="width:20mm">Role</th><th>Declared as</th><th style="width:18mm">At risk</th></tr>
+  {% for n in assets %}
+  <tr>
+    <td class="mono">{{ n.meta.get("struct") or "—" }}</td>
+    <td class="mono">{{ n.label }}</td>
+    <td>{{ n.type }}</td>
+    <td class="mono">{{ n.meta.get("ty_raw") or n.meta.get("kind") or "—" }}</td>
+    <td>{% if n.risk %}<span class="sev sev-{{ n.risk }}">{{ n.risk }}</span>{% else %}—{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% if not assets %}<p class="muted">No account assets were extracted.</p>{% endif %}
+
+<h2>5. Threat Identification (STRIDE)</h2>
+{% if mock %}<p class="banner"><strong>MOCK</strong>This section is generated by the mock AI provider from the static findings. It is not a language-model assessment.</p>{% endif %}
+{% if threats %}
+<table>
+  <tr><th style="width:30mm">STRIDE</th><th>Threat</th><th style="width:18mm">Severity</th><th class="mono" style="width:28mm">Evidence</th></tr>
+  {% for t in threats %}
+  <tr>
+    <td>{{ t.category }}</td>
+    <td>{{ t.title }}</td>
+    <td><span class="sev sev-{{ t.severity }}">{{ t.severity }}</span></td>
+    <td class="mono">{{ t.finding_ids|join(", ")|replace("finding:", "") or "—" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No threats were identified.</p>{% endif %}
+
+<h2>6. Attack Scenarios</h2>
+{% if paths %}
+{% for p in paths %}
+<div class="finding {{ p.severity }}">
+  <h3>{{ p.title }}</h3>
+  <p>{{ p.description }}</p>
+  <div class="lbl">Chain</div>
+  <ol class="steps">{% for st in p.steps %}<li>{{ st }}</li>{% endfor %}</ol>
+</div>
+{% endfor %}
+{% else %}<p class="muted">No multi-step attack scenario was derived. Single-issue exploitation is covered in section 7.</p>{% endif %}
+
+<h2 class="page-break">7. Security Findings</h2>
+<p class="muted">
+  Each finding below is anchored to a file and line in the analysed commit, with the source
+  excerpt that produced it. Findings are ordered by severity.
+</p>
+
+{% if confirmed %}
+<h3>7.1 Confirmed by code evidence · {{ confirmed|length }}</h3>
+{% for f in confirmed %}{{ finding_block(f) }}{% endfor %}
+{% endif %}
+
+{% if review %}
+<h3>7.2 Requires review · {{ review|length }}</h3>
+<p class="muted">Matched by heuristic. Confirm against the program's intended design before treating these as defects.</p>
+{% for f in review %}{{ finding_block(f) }}{% endfor %}
+{% endif %}
+
+{% if not findings %}<p>No findings.</p>{% endif %}
+
+<h2>8. Risk Assessment</h2>
+{% if risk %}
+<p><strong>Overall:</strong> <span class="sev sev-{{ risk.overall }}">{{ risk.overall }}</span></p>
+<p>{{ risk.rationale }}</p>
+{% endif %}
+<table>
+  <tr><th>Severity</th><th>Count</th><th>Meaning</th></tr>
+  <tr><td><span class="sev sev-critical">critical</span></td><td>{{ s.findings_by_severity.get("critical", 0) }}</td><td>Direct loss of funds or full authority bypass is reachable.</td></tr>
+  <tr><td><span class="sev sev-high">high</span></td><td>{{ s.findings_by_severity.get("high", 0) }}</td><td>Authorisation or account validation is missing on a privileged path.</td></tr>
+  <tr><td><span class="sev sev-medium">medium</span></td><td>{{ s.findings_by_severity.get("medium", 0) }}</td><td>Weakness that depends on design intent or another precondition.</td></tr>
+  <tr><td><span class="sev sev-low">low</span></td><td>{{ s.findings_by_severity.get("low", 0) }}</td><td>Hygiene issue with limited direct impact.</td></tr>
+</table>
+
+<h2>9. Remediation Plan</h2>
+{% if findings %}
+<table>
+  <tr><th style="width:12mm">#</th><th style="width:20mm">Finding</th><th style="width:18mm">Severity</th><th>Action</th></tr>
+  {% for f in findings %}
+  <tr>
+    <td>{{ loop.index }}</td>
+    <td class="mono">{{ f.rule_id }}</td>
+    <td><span class="sev sev-{{ f.severity }}">{{ f.severity }}</span></td>
+    <td>{{ f.recommendation }}</td>
+  </tr>
+  {% endfor %}
+</table>
+<p class="muted">Address critical and high findings before any mainnet deployment. After remediation, re-run the analysis against the fixed commit and confirm the finding count returns to zero.</p>
+{% else %}<p>No remediation is required for the rules applied.</p>{% endif %}
+
+<h2>10. Conclusion</h2>
+<p>
+  {% if findings %}
+  {{ r.repo.name }} currently carries {{ findings|length }} finding(s) across {{ s.instructions }}
+  instruction(s){% if top %}, the most severe being {{ top[0].rule_id }} ({{ top[0].title|lower }}){% endif %}.
+  The confirmed findings are structural: they describe validation that is absent from the account
+  context, not behaviour that depends on runtime state, so each can be resolved by adding the
+  constraint named in section 9.
+  {% else %}
+  No findings were produced for the rules applied. This is not a statement that the program is
+  secure — it means the five implemented checks found nothing. See the scope exclusions in
+  section 2.
+  {% endif %}
+</p>
+{% if mock %}
+<p class="banner"><strong>REMINDER</strong>This report was generated with the mock AI provider. Sections 5, 6 and 8 are demonstration output, not an AI assessment.</p>
+{% endif %}
+
+<h2>11. Appendix</h2>
+<h3>A. Detection methods</h3>
+<table>
+  <tr><th style="width:24mm">Rule</th><th>Detection</th><th class="mono" style="width:16mm">CWE</th></tr>
+  {% for rule_id, method, cwe in rule_rows %}
+  <tr><td class="mono">{{ rule_id }}</td><td class="mono">{{ method }}</td><td class="mono">{{ cwe or "—" }}</td></tr>
+  {% endfor %}
+</table>
+<h3>B. Graph summary</h3>
+<p class="muted">The interactive graph backing this report contains {{ s.nodes }} nodes and {{ s.edges }} edges. Finding identifiers in this document match node identifiers in that graph.</p>
+<h3>C. Parse coverage</h3>
+{% if parse_errors %}
+<table><tr><th>File</th><th>Reason</th></tr>{% for e in parse_errors %}<tr><td class="mono">{{ e.file }}</td><td>{{ e.message }}</td></tr>{% endfor %}</table>
+{% else %}
+<p class="muted">Every Rust source file in scope parsed without error.</p>
+{% endif %}
+{% if dropped %}
+<h3>D. Rejected AI claims · {{ dropped|length }}</h3>
+<p class="muted">The validator discarded these AI assertions because they referenced code that does not exist in the analysed commit. They are listed for transparency.</p>
+<ul class="muted">{% for d in dropped %}<li class="mono">{{ d }}</li>{% endfor %}</ul>
+{% endif %}
+
+</body>
+</html>

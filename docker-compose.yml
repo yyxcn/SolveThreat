@@ -1,0 +1,23 @@
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      # Add the deployed frontend origin here before going public.
+      TF_CORS_ORIGINS: "http://localhost:3000"
+      TF_MAX_CONCURRENT: "2"
+      # ANTHROPIC_API_KEY: set to switch the AI provider off mock (never commit it)
+      TF_AI_PROVIDER: "mock"
+    volumes:
+      - threatforge-data:/data
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API: "http://localhost:8000"
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  threatforge-data:

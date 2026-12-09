@@ -1,0 +1,17 @@
+target/
+node_modules/
+.next/
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example
+*.pem
+*keypair*.json
+id.json
+.anchor/
+test-ledger/
+graphify-out/
+work/
+*.pdf

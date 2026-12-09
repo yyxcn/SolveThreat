@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Dashed strokes mark AI-inferred relationships, so they can never be mistaken for
+   something the analyzer proved from source. */
+.tf-ai-edge .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+}
+
+.react-flow__attribution {
+  display: none;
+}
+
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { background: #09090b; }
+::-webkit-scrollbar-thumb { background: #27272a; border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
